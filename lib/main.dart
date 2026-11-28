@@ -171,7 +171,7 @@ class _MainScreenState extends State<MainScreen> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      FeedScreen(key: ValueKey(feedRefresh), onPageChanged: (i) => activeVideo = i),
+      FeedScreen(key: ValueKey(feedRefresh), isActive: tab == 0, onPageChanged: (i) => activeVideo = i),
       const SizedBox.shrink(),
       const MessagesPage(),
       const NotificationsPage(),
@@ -402,21 +402,38 @@ class _CreateVideoSheetState extends State<CreateVideoSheet> {
 }
 
 class FeedScreen extends StatefulWidget {
-  const FeedScreen({super.key, required this.onPageChanged});
+  const FeedScreen({super.key, required this.onPageChanged, required this.isActive});
   final ValueChanged<int> onPageChanged;
+  final bool isActive;
   @override
   State<FeedScreen> createState() => _FeedScreenState();
 }
 
-class _FeedScreenState extends State<FeedScreen> {
+class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
   int current = 0;
+  bool _appResumed = true;
+  bool get _feedIsActive => widget.isActive && _appResumed;
   bool _followingOnly = false;
   late Future<List<DemoVideo>> _videos;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _appResumed = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     _videos = _loadVideos();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (_appResumed != resumed && mounted) setState(() => _appResumed = resumed);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   Future<List<DemoVideo>> _loadVideos({bool? followingOnly}) async {
@@ -646,7 +663,7 @@ class _FeedScreenState extends State<FeedScreen> {
               widget.onPageChanged(index);
             },
             itemBuilder: (context, index) => RepaintBoundary(child: VideoFeedItem(
-              key: ValueKey(videos[index].url), video: videos[index], active: current == index,
+              key: ValueKey(videos[index].url), video: videos[index], active: _feedIsActive && current == index,
               onVideoUploaded: () { if (mounted) setState(() => _videos = _loadVideos()); },
             )),
           ),
@@ -736,18 +753,23 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
   @override
   void didUpdateWidget(covariant VideoFeedItem oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.active != widget.active && controller?.value.isInitialized == true) {
-      if (widget.active) {
-        controller!.play();
-        if (_audioController?.value.isInitialized == true) {
-          _audioController!.seekTo(controller!.value.position);
-          _audioController!.play();
-        }
-        _startViewTracking();
-      } else {
-        controller!.pause();
-        _audioController?.pause();
-      }
+    if (oldWidget.active == widget.active) return;
+    if (!widget.active) {
+      // Pause both tracks even if the visible video has not initialized yet.
+      controller?.pause();
+      _audioController?.pause();
+      return;
+    }
+    if (controller?.value.isInitialized == true) {
+      controller!.play();
+      _startViewTracking();
+    }
+    if (_audioController?.value.isInitialized == true) {
+      final position = controller?.value.position ?? Duration.zero;
+      final duration = _audioController!.value.duration.inMilliseconds;
+      final target = duration > 0 ? position.inMilliseconds % duration : 0;
+      _audioController!.seekTo(Duration(milliseconds: target));
+      _audioController!.play();
     }
   }
 
@@ -760,6 +782,26 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     controller?.dispose();
     _audioController?.dispose();
     super.dispose();
+  }
+
+  Future<void> _seekVideoTo(double seconds) async {
+    final target = Duration(milliseconds: (seconds * 1000).round());
+    if (controller?.value.isInitialized != true) return;
+    await controller!.seekTo(target);
+    if (_audioController?.value.isInitialized == true) {
+      final duration = _audioController!.value.duration.inMilliseconds;
+      final audioTarget = duration > 0 ? target.inMilliseconds % duration : 0;
+      await _audioController!.seekTo(Duration(milliseconds: audioTarget));
+    }
+  }
+
+  String _formatVideoTime(Duration duration) {
+    final totalSeconds = duration.inSeconds;
+    final minutes = (totalSeconds ~/ 60).toString().padLeft(2, '0');
+    final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
+    final hours = totalSeconds ~/ 3600;
+    if (hours > 0) return '$hours:$minutes:$seconds';
+    return '$minutes:$seconds';
   }
 
   void _syncAudioPosition() {
@@ -1266,7 +1308,47 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
           ]),
         ),
         if (ready)
-          Positioned(left: 0, right: 0, bottom: 0, child: VideoProgressIndicator(controller!, allowScrubbing: true, colors: const VideoProgressColors(playedColor: accent, backgroundColor: Colors.white24, bufferedColor: Colors.white38))),
+          Positioned(
+            left: 10, right: 10, bottom: 2,
+            child: ValueListenableBuilder<VideoPlayerValue>(
+              valueListenable: controller!,
+              builder: (context, value, _) {
+                final totalMs = value.duration.inMilliseconds;
+                final maxSeconds = totalMs > 0 ? totalMs / 1000 : 1.0;
+                final currentSeconds = (value.position.inMilliseconds / 1000).clamp(0.0, maxSeconds);
+                return Container(
+                  padding: const EdgeInsets.fromLTRB(9, 5, 9, 3),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: .42),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: 3,
+                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+                        overlayShape: const RoundSliderOverlayShape(overlayRadius: 11),
+                        activeTrackColor: accent,
+                        inactiveTrackColor: Colors.white38,
+                        thumbColor: Colors.white,
+                        overlayColor: accent.withValues(alpha: .2),
+                      ),
+                      child: Slider(
+                        min: 0,
+                        max: maxSeconds,
+                        value: currentSeconds,
+                        onChanged: totalMs <= 0 ? null : _seekVideoTo,
+                      ),
+                    ),
+                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      Text(_formatVideoTime(value.position), style: const TextStyle(color: Colors.white, fontSize: 10, fontFeatures: [FontFeature.tabularFigures()])),
+                      Text(_formatVideoTime(value.duration), style: const TextStyle(color: Colors.white70, fontSize: 10, fontFeatures: [FontFeature.tabularFigures()])),
+                    ]),
+                  ]),
+                );
+              },
+            ),
+          ),
       ]),
     );
   }
