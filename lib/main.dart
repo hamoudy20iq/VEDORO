@@ -1946,7 +1946,7 @@ class _ExplorePageState extends State<ExplorePage> {
       ),
       const SizedBox(height: 12),
       SegmentedButton<int>(
-        segments: const [
+        segments: [
           ButtonSegment(value: 0, label: Text(appTranslateText(appLocale.value.languageCode, 'مستخدمون')), icon: Icon(Icons.people_outline)),
           ButtonSegment(value: 1, label: Text(appTranslateText(appLocale.value.languageCode, 'هاشتاقات')), icon: Icon(Icons.tag)),
           ButtonSegment(value: 2, label: Text(appTranslateText(appLocale.value.languageCode, 'فيديوهات')), icon: Icon(Icons.play_circle_outline)),
@@ -3644,7 +3644,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
         if (snapshot.hasError) return Center(child: Text('تعذر تحميل الإشعارات: ${snapshot.error}'));
         if (!snapshot.hasData) return const Center(child: CircularProgressIndicator(color: accent));
         final rows = snapshot.data!;
-        if (rows.isEmpty) return const Center(child: Text(appTranslateText(appLocale.value.languageCode, 'ما عندك إشعارات حالياً 💜')));
+        if (rows.isEmpty) return Center(child: Text(appTranslateText(appLocale.value.languageCode, 'ما عندك إشعارات حالياً 💜')));
         return ListView.separated(
           itemCount: rows.length,
           separatorBuilder: (_, __) => const Divider(height: 1, color: Colors.white12),
