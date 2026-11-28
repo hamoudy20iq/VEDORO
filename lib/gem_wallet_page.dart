@@ -179,7 +179,7 @@ class _GemWalletPageState extends State<GemWalletPage> {
           return const Center(child: CircularProgressIndicator(color: _gemAccent));
         }
         if (snapshot.hasError && _gifts.isEmpty) {
-          return Center(child: Text('تعذر تحميل المحفظة: \${snapshot.error}'));
+          return Center(child: Text('تعذر تحميل المحفظة: ${snapshot.error}'));
         }
         return RefreshIndicator(
           onRefresh: _refresh,
@@ -244,7 +244,7 @@ class _GemWalletPageState extends State<GemWalletPage> {
                             Text(gift['name']?.toString() ?? 'هدية', maxLines: 1, overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
                             const SizedBox(height: 4),
-                            Text('💎 \${gift['gem_cost']}', style: const TextStyle(color: _gemAccent, fontWeight: FontWeight.bold)),
+                            Text('💎 ${gift['gem_cost']}', style: const TextStyle(color: _gemAccent, fontWeight: FontWeight.bold)),
                           ]),
                         ),
                       );
@@ -257,8 +257,8 @@ class _GemWalletPageState extends State<GemWalletPage> {
               else
                 ..._topups.map((item) => ListTile(
                   leading: const Icon(Icons.receipt_long_outlined, color: _gemAccent),
-                  title: Text('\${item['gems_requested']} 💎 عبر \${_providerName(item['provider'].toString())}'),
-                  subtitle: Text('\${item['amount_minor']} د.ع • \${_statusName(item['status'].toString())}'),
+                  title: Text('${item['gems_requested']} 💎 عبر ${_providerName(item['provider'].toString())}'),
+                  subtitle: Text('${item['amount_minor']} د.ع • ${_statusName(item['status'].toString())}'),
                 )),
               _section('سجل الحركة'),
               if (_transactions.isEmpty)
@@ -270,7 +270,7 @@ class _GemWalletPageState extends State<GemWalletPage> {
                     leading: Icon(amount >= 0 ? Icons.add_circle_outline : Icons.remove_circle_outline,
                       color: amount >= 0 ? Colors.green : Colors.redAccent),
                     title: Text(item['description']?.toString() ?? item['transaction_type'].toString()),
-                    trailing: Text('\${amount > 0 ? '+' : ''}$amount 💎',
+                    trailing: Text('${amount > 0 ? '+' : ''}$amount 💎',
                       style: TextStyle(color: amount >= 0 ? Colors.green : Colors.redAccent, fontWeight: FontWeight.bold)),
                   );
                 }),
