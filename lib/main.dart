@@ -2739,8 +2739,10 @@ class _AudioCoverPreviewState extends State<AudioCoverPreview> {
     super.initState();
     if (widget.videoUrl != null) {
       _controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl!))
-        ..setVolume(0)
-        ..initialize().then((_) { if (mounted) setState(() {}); }).catchError((_) {});
+        ..initialize().then((_) async {
+          await _controller!.setVolume(0);
+          if (mounted) setState(() {});
+        }).catchError((_) {});
     }
   }
   @override
