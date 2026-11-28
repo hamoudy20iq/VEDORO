@@ -14,12 +14,12 @@ final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier(ThemeMode.dark);
 final ValueNotifier<Locale> appLocale = ValueNotifier(const Locale('ar'));
 
 const supportedAppLanguages = <Locale, String>{
-  Locale('ar'): appText(context, 'language_ar'),
-  Locale('en'): appText(context, 'language_en'),
-  Locale('ku'): appText(context, 'language_ku'),
-  Locale('tr'): appText(context, 'language_tr'),
-  Locale('fr'): appText(context, 'language_fr'),
-  Locale('es'): appText(context, 'language_es'),
+  Locale('ar'): 'العربية',
+  Locale('en'): 'English',
+  Locale('ku'): 'کوردی',
+  Locale('tr'): 'Türkçe',
+  Locale('fr'): 'Français',
+  Locale('es'): 'Español',
 };
 
 Future<void> main() async {
@@ -3095,7 +3095,7 @@ class _SettingsPageState extends State<SettingsPage> {
         child: ListView(
           shrinkWrap: true,
           children: [
-            const ListTile(title: Text('لغة التطبيق', style: TextStyle(fontWeight: FontWeight.bold))),
+            ListTile(title: Text(appText(context, 'language'), style: const TextStyle(fontWeight: FontWeight.bold))),
             ...supportedAppLanguages.entries.map((entry) => RadioListTile<Locale>(
               value: entry.key,
               groupValue: appLocale.value,
