@@ -715,6 +715,12 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     super.dispose();
   }
 
+  Future<void> _toggleMute() async {
+    setState(() => muted = !muted);
+    if (controller?.value.isInitialized == true) await controller!.setVolume(muted ? 0 : 1);
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(muted ? 'تم كتم الصوت' : 'تم تشغيل الصوت')));
+  }
+
   Future<void> _openAudioDetails() async {
     final sourceId = widget.video.audioSourcePostId ?? widget.video.postId;
     if (sourceId == null) {
@@ -1149,9 +1155,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
             const SizedBox(height: 20),
             _ActionButton(icon: Icons.share_outlined, label: 'مشاركة', onTap: () async { await Clipboard.setData(ClipboardData(text: widget.video.url)); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ رابط الفيديو'))); }),
             const SizedBox(height: 20),
-            _ActionButton(icon: Icons.music_note_rounded, label: 'الصوت', onTap: _openAudioDetails),
-            const SizedBox(height: 14),
-            _ActionButton(icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, label: muted ? 'تشغيل' : 'كتم', onTap: () async { setState(() => muted = !muted); if (controller?.value.isInitialized == true) await controller!.setVolume(muted ? 0 : 1); }),
+            _ActionButton(icon: Icons.music_note_rounded, label: 'الصوت', onTap: _openAudioDetails, onLongPress: _toggleMute),
             const SizedBox(height: 18),
             _ActionButton(icon: Icons.speed, label: '${playbackSpeed}x', onTap: _showPlaybackSpeed),
             const SizedBox(height: 18),
@@ -1197,10 +1201,11 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
 }
 
 class _ActionButton extends StatefulWidget {
-  const _ActionButton({required this.icon, required this.label, required this.onTap, this.color = Colors.white});
+  const _ActionButton({required this.icon, required this.label, required this.onTap, this.onLongPress, this.color = Colors.white});
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
   final Color color;
   @override
   State<_ActionButton> createState() => _ActionButtonState();
@@ -1215,6 +1220,7 @@ class _ActionButtonState extends State<_ActionButton> {
     onTapCancel: () => setState(() => _pressed = false),
     onTapUp: (_) => setState(() => _pressed = false),
     onTap: widget.onTap,
+    onLongPress: widget.onLongPress,
     child: AnimatedScale(
       scale: _pressed ? .84 : 1,
       duration: const Duration(milliseconds: 140),
@@ -2665,6 +2671,48 @@ class _ChatPageState extends State<ChatPage> {
 }
 
 
+class AudioCoverPreview extends StatefulWidget {
+  const AudioCoverPreview({super.key, this.thumbnailUrl, this.videoUrl});
+  final String? thumbnailUrl;
+  final String? videoUrl;
+  @override
+  State<AudioCoverPreview> createState() => _AudioCoverPreviewState();
+}
+
+class _AudioCoverPreviewState extends State<AudioCoverPreview> {
+  VideoPlayerController? _controller;
+  @override
+  void initState() {
+    super.initState();
+    if (widget.videoUrl != null) {
+      _controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl!))
+        ..setVolume(0)
+        ..initialize().then((_) { if (mounted) setState(() {}); }).catchError((_) {});
+    }
+  }
+  @override
+  void dispose() { _controller?.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) {
+    final ready = _controller?.value.isInitialized == true;
+    if (widget.thumbnailUrl != null && widget.thumbnailUrl!.isNotEmpty) {
+      return Image.network(widget.thumbnailUrl!, fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => _videoOrFallback(ready));
+    }
+    return _videoOrFallback(ready);
+  }
+  Widget _videoOrFallback(bool ready) {
+    if (ready) {
+      return FittedBox(fit: BoxFit.cover, child: SizedBox(
+        width: _controller!.value.size.width,
+        height: _controller!.value.size.height,
+        child: VideoPlayer(_controller!),
+      ));
+    }
+    return const ColoredBox(color: Color(0xFF241A3B), child: Center(child: Icon(Icons.music_note_rounded, size: 42, color: accent)));
+  }
+}
+
 class AudioDetailsPage extends StatefulWidget {
   const AudioDetailsPage({super.key, required this.audioSourcePostId, required this.onUploaded});
   final String audioSourcePostId;
@@ -2693,6 +2741,11 @@ class _AudioDetailsPageState extends State<AudioDetailsPage> {
     final sourceRows = rows.where((row) => row['id'].toString() == sourceId).toList();
     if (sourceRows.isEmpty) throw Exception('الصوت غير متاح أو تم حذف الفيديو الأصلي.');
     final source = sourceRows.first;
+    final sourceMediaPath = source['media_path']?.toString() ?? '';
+    String? sourceVideoUrl;
+    if (sourceMediaPath.isNotEmpty) {
+      try { sourceVideoUrl = await client.storage.from('vedoro-videos').createSignedUrl(sourceMediaPath, 3600); } catch (_) {}
+    }
     final authorIds = rows.map((row) => row['author_id'].toString()).toSet().toList();
     final profiles = await client.from('profiles').select('id, username').inFilter('id', authorIds);
     final useCountResult = await client.rpc('get_audio_use_count', params: {'p_audio_source_post_id': sourceId});
@@ -2727,7 +2780,8 @@ class _AudioDetailsPageState extends State<AudioDetailsPage> {
     return {
       'title': 'الصوت الأصلي - ${names[source['author_id'].toString()] ?? '@vedoro'}',
       'owner': names[source['author_id'].toString()] ?? '@vedoro',
-      'thumbnail_url': sourceThumb, 'items': items, 'use_count': (useCountResult as num).toInt(),
+      'thumbnail_url': sourceThumb, 'source_video_url': sourceVideoUrl,
+      'items': items, 'use_count': (useCountResult as num).toInt(),
     };
   }
 
@@ -2765,9 +2819,7 @@ class _AudioDetailsPageState extends State<AudioDetailsPage> {
             child: Row(children: [
               ClipRRect(borderRadius: BorderRadius.circular(16), child: SizedBox(
                 width: 104, height: 104,
-                child: data['thumbnail_url'] != null
-                  ? Image.network(data['thumbnail_url'], fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF241A3B), child: Icon(Icons.music_note_rounded, size: 42, color: accent)))
-                  : const ColoredBox(color: Color(0xFF241A3B), child: Icon(Icons.music_note_rounded, size: 42, color: accent)),
+                child: AudioCoverPreview(thumbnailUrl: data['thumbnail_url']?.toString(), videoUrl: data['source_video_url']?.toString()),
               )),
               const SizedBox(width: 14),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
