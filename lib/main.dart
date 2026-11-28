@@ -95,7 +95,7 @@ class DemoVideo {
     required this.url, required this.user, required this.caption,
     required this.music, required this.likes, this.status = 'approved',
     this.postId, this.authorId, this.likeCount = 0, this.commentCount = 0,
-    this.isLiked = false, this.isFollowing = false, this.thumbnailUrl, this.audioSourcePostId,
+    this.isLiked = false, this.isFollowing = false, this.thumbnailUrl, this.audioSourcePostId, this.audioUrl,
   });
   final String url;
   final String user;
@@ -111,6 +111,7 @@ class DemoVideo {
   final bool isFollowing;
   final String? thumbnailUrl;
   final String? audioSourcePostId;
+  final String? audioUrl;
 }
 
 const demoVideos = [
@@ -495,6 +496,21 @@ class _FeedScreenState extends State<FeedScreen> {
       return score(b).compareTo(score(a));
     });
 
+    final audioSourceIds = visibleRows
+        .map((row) => row['audio_source_post_id']?.toString())
+        .whereType<String>().where((id) => id.isNotEmpty).toSet().toList();
+    final audioSourceUrls = <String, String>{};
+    if (audioSourceIds.isNotEmpty) {
+      final sourceRows = await client.from('posts').select('id, media_path').inFilter('id', audioSourceIds);
+      for (final source in sourceRows) {
+        final sourceId = source['id'].toString();
+        final sourcePath = source['media_path']?.toString() ?? '';
+        if (sourcePath.isNotEmpty) {
+          try { audioSourceUrls[sourceId] = await client.storage.from('vedoro-videos').createSignedUrl(sourcePath, 3600); } catch (_) {}
+        }
+      }
+    }
+
     final result = <DemoVideo>[];
     for (final row in visibleRows) {
       final path = row['media_path'] as String?;
@@ -517,6 +533,7 @@ class _FeedScreenState extends State<FeedScreen> {
           caption: (row['caption'] ?? '').toString(),
           music: row['audio_source_post_id'] == null ? 'الصوت الأصلي - ${names[authorId] ?? '@vedoro'}' : 'صوت مستخدم من VEDORO',
           audioSourcePostId: (row['audio_source_post_id'] ?? postId).toString(),
+          audioUrl: row['audio_source_post_id'] == null ? null : audioSourceUrls[row['audio_source_post_id'].toString()],
           likes: '${likeCounts[postId] ?? 0}',
           likeCount: likeCounts[postId] ?? 0,
           commentCount: commentCounts[postId] ?? 0,
@@ -654,6 +671,7 @@ class VideoFeedItem extends StatefulWidget {
 
 class _VideoFeedItemState extends State<VideoFeedItem> {
   VideoPlayerController? controller;
+  VideoPlayerController? _audioController;
   late bool liked;
   late bool following;
   bool followRequestSent = false;
@@ -685,13 +703,31 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     _loadSavedState();
     controller = VideoPlayerController.networkUrl(Uri.parse(widget.video.url))
       ..setLooping(true)
-      ..initialize().then((_) {
+      ..initialize().then((_) async {
         if (!mounted) return;
+        if (widget.video.audioUrl != null) await controller!.setVolume(0);
         setState(() {});
         if (widget.active) { controller!.play(); _startViewTracking(); }
       }).catchError((_) {
         if (mounted) setState(() => failed = true);
       });
+    final sourceAudioUrl = widget.video.audioUrl;
+    if (sourceAudioUrl != null && sourceAudioUrl.isNotEmpty) {
+      _audioController = VideoPlayerController.networkUrl(Uri.parse(sourceAudioUrl))
+        ..setLooping(true)
+        ..initialize().then((_) async {
+          if (!mounted) return;
+          await _audioController!.setVolume(muted ? 0 : 1);
+          await _audioController!.setPlaybackSpeed(playbackSpeed);
+          if (widget.active) await _audioController!.play();
+        }).catchError((_) async {
+          if (mounted) {
+            _audioController?.dispose();
+            _audioController = null;
+            await controller?.setVolume(muted ? 0 : 1);
+          }
+        });
+    }
   }
 
   @override
@@ -700,9 +736,14 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     if (oldWidget.active != widget.active && controller?.value.isInitialized == true) {
       if (widget.active) {
         controller!.play();
+        if (_audioController?.value.isInitialized == true) {
+          _audioController!.seekTo(controller!.value.position);
+          _audioController!.play();
+        }
         _startViewTracking();
       } else {
         controller!.pause();
+        _audioController?.pause();
       }
     }
   }
@@ -712,12 +753,18 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     _viewTimer?.cancel();
     _saveViewProgress();
     controller?.dispose();
+    _audioController?.dispose();
     super.dispose();
   }
 
   Future<void> _toggleMute() async {
     setState(() => muted = !muted);
-    if (controller?.value.isInitialized == true) await controller!.setVolume(muted ? 0 : 1);
+    if (widget.video.audioUrl != null && _audioController?.value.isInitialized == true) {
+      await _audioController!.setVolume(muted ? 0 : 1);
+      await controller?.setVolume(0);
+    } else if (controller?.value.isInitialized == true) {
+      await controller!.setVolume(muted ? 0 : 1);
+    }
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(muted ? 'تم كتم الصوت' : 'تم تشغيل الصوت')));
   }
 
@@ -795,6 +842,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     );
     if (selected == null || !mounted || controller?.value.isInitialized != true) return;
     await controller!.setPlaybackSpeed(selected);
+    if (_audioController?.value.isInitialized == true) await _audioController!.setPlaybackSpeed(selected);
     if (mounted) setState(() => playbackSpeed = selected);
   }
 
@@ -803,7 +851,12 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     setState(() {
       if (controller!.value.isPlaying) {
         controller!.pause();
+        _audioController?.pause();
       } else {
+        if (_audioController?.value.isInitialized == true) {
+          _audioController!.seekTo(controller!.value.position);
+          _audioController!.play();
+        }
         controller!.play();
       }
       showControls = true;
