@@ -1953,6 +1953,111 @@ class _StoryTrayState extends State<StoryTray> {
     }
   }
 
+  Future<void> _createBoshnaw(CameraDevice camera) async {
+    if (_uploading) return;
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return;
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        preferredCameraDevice: camera,
+        imageQuality: 90,
+        maxWidth: 1800,
+      );
+      if (picked == null || !mounted) return;
+      final file = File(picked.path);
+      final size = await file.length();
+      if (size > 10 * 1024 * 1024) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('حجم الصورة يجب ألا يتجاوز 10 ميغابايت')));
+        return;
+      }
+      final captionController = TextEditingController();
+      final caption = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('اكتب على صورة BOS HNAW'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.file(file, height: 190, width: double.infinity, fit: BoxFit.cover)),
+            const SizedBox(height: 12),
+            TextField(controller: captionController, autofocus: true, maxLength: 120, maxLines: 2,
+              decoration: const InputDecoration(hintText: 'اكتب نصاً يظهر فوق الصورة...')),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, captionController.text.trim()), child: const Text('نشر الآن')),
+          ],
+        ),
+      );
+      captionController.dispose();
+      if (caption == null || !mounted) return;
+      setState(() => _uploading = true);
+      final path = '${user.id}/${DateTime.now().microsecondsSinceEpoch}.jpg';
+      var uploaded = false;
+      try {
+        final client = Supabase.instance.client;
+        await client.storage.from('vedoro-boshnaw').upload(
+          path, file, fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: false),
+        );
+        uploaded = true;
+        await client.from('boshnaw_posts').insert({
+          'user_id': user.id,
+          'media_path': path,
+          'caption': caption.isEmpty ? null : caption,
+          'expires_at': DateTime.now().toUtc().add(const Duration(hours: 24)).toIso8601String(),
+        });
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نُشرت صورة BOS HNAW لمدة 24 ساعة 📸')));
+          await _openBoshnaw();
+        }
+      } catch (e) {
+        if (uploaded) { try { await Supabase.instance.client.storage.from('vedoro-boshnaw').remove([path]); } catch (_) {} }
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر نشر الصورة: $e')));
+      } finally {
+        if (mounted) setState(() => _uploading = false);
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر فتح الكاميرا: $e')));
+    }
+  }
+
+  Future<void> _chooseBoshnawCamera() async {
+    final camera = await showModalBottomSheet<CameraDevice>(
+      context: context, showDragHandle: true,
+      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Padding(padding: EdgeInsets.all(14), child: Text('التقط صورة فورية', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+        ListTile(leading: const Icon(Icons.camera_front_rounded, color: accent), title: const Text('الكاميرا الأمامية'), onTap: () => Navigator.pop(ctx, CameraDevice.front)),
+        ListTile(leading: const Icon(Icons.camera_rear_rounded, color: accent), title: const Text('الكاميرا الخلفية'), onTap: () => Navigator.pop(ctx, CameraDevice.rear)),
+      ])),
+    );
+    if (camera != null && mounted) await _createBoshnaw(camera);
+  }
+
+  Future<void> _openBoshnaw() async {
+    try {
+      final client = Supabase.instance.client;
+      final rows = await client.from('boshnaw_posts')
+        .select('id, user_id, media_path, caption, created_at, expires_at')
+        .gt('expires_at', DateTime.now().toUtc().toIso8601String())
+        .order('created_at', ascending: false).limit(80);
+      final items = List<Map<String, dynamic>>.from(rows);
+      final ids = items.map((x) => x['user_id'].toString()).toSet().toList();
+      if (ids.isNotEmpty) {
+        final profiles = await client.from('profiles').select('id, username, avatar_path').inFilter('id', ids);
+        final byId = {for (final p in profiles) p['id'].toString(): p};
+        for (final item in items) { item['profile'] = byId[item['user_id'].toString()]; }
+      }
+      if (!mounted) return;
+      if (items.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ماكو صور فورية منشورة حالياً. التقط أول صورة!')));
+        await _chooseBoshnawCamera();
+        return;
+      }
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => BoshnawViewerPage(items: items)));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تحميل BOS HNAW: $e')));
+    }
+  }
+
   Future<void> _addStory() async {
     if (_uploading) return;
     final user = Supabase.instance.client.auth.currentUser;
@@ -2104,7 +2209,13 @@ class _StoryTrayState extends State<StoryTray> {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(children: [
               const Expanded(child: Text('القصص', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
+              TextButton.icon(
+                onPressed: _uploading ? null : _openBoshnaw,
+                icon: const Icon(Icons.camera_alt_rounded, size: 17),
+                label: const Text('BOS HNAW', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+              ),
               IconButton(onPressed: _manageCloseFriends, tooltip: 'الأصدقاء المفضلون', icon: const Icon(Icons.people_alt_outlined, color: Colors.green, size: 20)),
+              IconButton(onPressed: _uploading ? null : _chooseBoshnawCamera, tooltip: 'التقاط صورة فورية', icon: const Icon(Icons.add_a_photo_outlined, color: accent, size: 20)),
             ]),
           ),
           Expanded(child: ListView(
@@ -2152,6 +2263,48 @@ class _StoryTrayState extends State<StoryTray> {
             ],
           )),
         ]);
+      },
+    ),
+  );
+}
+
+class BoshnawViewerPage extends StatelessWidget {
+  const BoshnawViewerPage({super.key, required this.items});
+  final List<Map<String, dynamic>> items;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.black,
+    appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: const Text('BOS HNAW 📸')),
+    body: PageView.builder(
+      itemCount: items.length,
+      itemBuilder: (context, index) {
+        final item = items[index];
+        final path = item['media_path'].toString();
+        final caption = (item['caption'] ?? '').toString();
+        final profile = item['profile'] as Map<String, dynamic>?;
+        return FutureBuilder<String>(
+          future: Supabase.instance.client.storage.from('vedoro-boshnaw').createSignedUrl(path, 900),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: accent));
+            if (snapshot.hasError || !snapshot.hasData) return const Center(child: Text('تعذر عرض الصورة', style: TextStyle(color: Colors.white)));
+            return Stack(fit: StackFit.expand, children: [
+              InteractiveViewer(child: Image.network(snapshot.data!, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image, color: Colors.white54, size: 48)))),
+              Positioned(left: 16, right: 16, top: 16, child: Row(children: [
+                const CircleAvatar(radius: 17, child: Icon(Icons.person, size: 18)),
+                const SizedBox(width: 9),
+                Text('@${profile?['username'] ?? 'user'}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, shadows: [Shadow(color: Colors.black, blurRadius: 8)])),
+                const Spacer(),
+                Text('24 ساعة', style: TextStyle(color: Colors.white.withValues(alpha: .9), fontSize: 12, shadows: const [Shadow(color: Colors.black, blurRadius: 8)])),
+              ])),
+              if (caption.isNotEmpty) Positioned(left: 20, right: 20, bottom: 36, child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(color: Colors.black.withValues(alpha: .38), borderRadius: BorderRadius.circular(14)),
+                child: Text(caption, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w700, shadows: [Shadow(color: Colors.black, blurRadius: 6)])),
+              )),
+            ]);
+          },
+        );
       },
     ),
   );
@@ -2714,7 +2867,7 @@ class _ExplorePageState extends State<ExplorePage> {
           trailing: const Icon(Icons.play_circle_outline, color: accent, size: 30),
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) =>
             Scaffold(backgroundColor: background, body: SafeArea(
-              child: VideoFeedItem(video: video, active: true),
+              child: VideoFeedItem(video: video, active: true, onVideoUploaded: () {}),
             )))),
         );
       },
