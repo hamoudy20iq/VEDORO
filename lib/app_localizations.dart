@@ -1,9 +1,10 @@
 import 'package:flutter/widgets.dart';
 
-String appText(BuildContext context, String key) {
-  final language = Localizations.localeOf(context).languageCode;
-  return _strings[language]?[key] ?? _strings['en']?[key] ?? key;
-}
+String appText(BuildContext context, String key) =>
+    appTextForLanguage(Localizations.localeOf(context).languageCode, key);
+
+String appTextForLanguage(String language, String key) =>
+    _strings[language]?[key] ?? _strings['en']?[key] ?? key;
 
 const Map<String, Map<String, String>> _strings = {
   'ar': {
