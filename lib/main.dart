@@ -1893,7 +1893,6 @@ class _StoryTrayState extends State<StoryTray> {
             builder: (context, notesSnapshot) {
               final notes = notesSnapshot.data ?? [];
               final uid = Supabase.instance.client.auth.currentUser?.id;
-              final mine = notes.where((n) => n['id'].toString() == uid).firstOrNull;
               return ListView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -2642,12 +2641,27 @@ class _MessagesPageState extends State<MessagesPage> {
       .select('conversation_id').eq('user_id', uid);
     final ids = memberships.map((x) => x['conversation_id'] as String).toList();
     if (ids.isEmpty) return [];
+    final conversations = await client.from('conversations')
+      .select('id, is_group, name').inFilter('id', ids);
+    final latest = <String, Map<String, dynamic>>{
+      for (final c in conversations)
+        c['id'].toString(): {
+          'conversation_id': c['id'].toString(),
+          'is_group': c['is_group'] == true,
+          'name': c['name'],
+          'body': 'ابدأ المحادثة',
+        }
+    };
     final messages = await client.from('messages')
       .select('conversation_id, body, sender_id, created_at')
       .inFilter('conversation_id', ids).order('created_at', ascending: false).limit(100);
-    final latest = <String, Map<String, dynamic>>{};
     for (final row in messages) {
-      latest.putIfAbsent(row['conversation_id'] as String, () => Map<String, dynamic>.from(row));
+      final chat = latest[row['conversation_id'].toString()];
+      if (chat != null && chat['body'] == 'ابدأ المحادثة') {
+        chat['body'] = row['body'];
+        chat['sender_id'] = row['sender_id'];
+        chat['created_at'] = row['created_at'];
+      }
     }
     return latest.values.toList();
   }
@@ -2702,14 +2716,81 @@ class _MessagesPageState extends State<MessagesPage> {
     }
   }
 
+  Future<void> _newGroup() async {
+    final client = Supabase.instance.client;
+    final nameController = TextEditingController();
+    final searchController = TextEditingController();
+    final selected = <String>{};
+    final group = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context, isScrollControlled: true, showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, MediaQuery.of(ctx).viewInsets.bottom + 12),
+          child: SizedBox(height: 520, child: Column(children: [
+            const Text('إنشاء مجموعة جديدة', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+            TextField(controller: nameController, maxLength: 40, decoration: const InputDecoration(labelText: 'اسم المجموعة')),
+            TextField(controller: searchController, onChanged: (_) => refresh(() {}),
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'ابحث عن أعضاء')),
+            Expanded(child: FutureBuilder<List<Map<String, dynamic>>>(
+              future: client.from('profiles').select('id, username, avatar_path')
+                .ilike('username', '%${searchController.text.trim()}%').limit(40)
+                .then((rows) => List<Map<String, dynamic>>.from(rows)
+                  .where((r) => r['id'] != client.auth.currentUser!.id).toList()),
+              builder: (ctx, snap) {
+                if (!snap.hasData) return const Center(child: CircularProgressIndicator(color: accent));
+                return ListView(children: (snap.data ?? []).map((u) {
+                  final id = u['id'].toString();
+                  return CheckboxListTile(
+                    value: selected.contains(id), activeColor: accent,
+                    onChanged: (v) => refresh(() { if (v == true) { selected.add(id); } else { selected.remove(id); } }),
+                    secondary: VedoroAvatar(path: u['avatar_path']?.toString(), radius: 20),
+                    title: Text('@${u['username']}'),
+                  );
+                }).toList());
+              },
+            )),
+            SizedBox(width: double.infinity, child: FilledButton(
+              onPressed: nameController.text.trim().isEmpty || selected.isEmpty ? null :
+                () => Navigator.pop(ctx, {'name': nameController.text.trim(), 'members': selected.toList()}),
+              child: Text('إنشاء المجموعة (${selected.length})'),
+            )),
+          ])),
+        ),
+      )),
+    );
+    nameController.dispose();
+    searchController.dispose();
+    if (group == null || !mounted) return;
+    try {
+      final uid = client.auth.currentUser!.id;
+      final conversation = await client.from('conversations').insert({
+        'created_by': uid, 'is_group': true, 'name': group['name'],
+      }).select('id').single();
+      final conversationId = conversation['id'].toString();
+      await client.from('conversation_members').insert([
+        {'conversation_id': conversationId, 'user_id': uid},
+        for (final id in (group['members'] as List<String>))
+          {'conversation_id': conversationId, 'user_id': id},
+      ]);
+      if (!mounted) return;
+      Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(
+        conversationId: conversationId, title: group['name'].toString(),
+      ))).then((_) { if (mounted) setState(() => _chats = _loadChats()); });
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر إنشاء المجموعة: $e')));
+    }
+  }
+
   int _section = 0;
 
   @override
   Widget build(BuildContext context) => SafeArea(child: Column(children: [
     Padding(padding: const EdgeInsets.fromLTRB(20, 18, 16, 10), child: Row(children: [
       Expanded(child: Text(_section == 0 ? 'الرسائل' : 'اكتشف', style: const TextStyle(fontSize: 27, fontWeight: FontWeight.bold))),
-      if (_section == 0)
+      if (_section == 0) ...[
+        IconButton(onPressed: _newGroup, icon: const Icon(Icons.group_add_outlined, color: accent), tooltip: 'إنشاء مجموعة'),
         IconButton(onPressed: _newChat, icon: const Icon(Icons.edit_square, color: accent), tooltip: 'محادثة جديدة'),
+      ],
     ])),
     Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -2739,10 +2820,10 @@ class _MessagesPageState extends State<MessagesPage> {
                   final item = chats[i];
                   return ListTile(
                     leading: const VedoroAvatar(radius: 23),
-                    title: const Text('محادثة VEDORO'),
-                    subtitle: Text(item['body'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    title: Text(item['is_group'] == true ? (item['name'] ?? 'مجموعة VEDORO').toString() : 'محادثة VEDORO'),
+                    subtitle: Text((item['body'] ?? 'ابدأ المحادثة').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(
-                      conversationId: item['conversation_id'].toString(), title: 'محادثة',
+                      conversationId: item['conversation_id'].toString(), title: item['is_group'] == true ? (item['name'] ?? 'مجموعة').toString() : 'محادثة',
                     ))).then((_) { if (mounted) setState(() => _chats = _loadChats()); }),
                   );
                 },
