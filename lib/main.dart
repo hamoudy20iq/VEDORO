@@ -1694,7 +1694,7 @@ class _StoryTrayState extends State<StoryTray> {
       try { await recorder.cancel(); } catch (_) {}
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تسجيل الملاحظة: $e')));
     } finally {
-      await recorder.dispose();
+      recorder.dispose();
       if (localPath != null) { try { final file = File(localPath); if (await file.exists()) await file.delete(); } catch (_) {} }
     }
   }
