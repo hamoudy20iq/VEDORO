@@ -137,7 +137,7 @@ class _MainScreenState extends State<MainScreen> {
   int feedRefresh = 0;
 
   void openTab(int index) {
-    if (index == 2) {
+    if (index == 1) {
       _showCreateNotice();
       return;
     }
@@ -170,9 +170,9 @@ class _MainScreenState extends State<MainScreen> {
   Widget build(BuildContext context) {
     final pages = [
       FeedScreen(key: ValueKey(feedRefresh), onPageChanged: (i) => activeVideo = i),
-      const NotificationsPage(),
       const SizedBox.shrink(),
       const MessagesPage(),
+      const NotificationsPage(),
       const ProfilePage(),
     ];
     return Scaffold(
@@ -184,15 +184,15 @@ class _MainScreenState extends State<MainScreen> {
         selectedIndex: tab,
         onDestinationSelected: openTab,
         destinations: [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: appTextForLanguage(appLocale.value.languageCode, 'home')),
+          NavigationDestination(icon: _AnimatedNavIcon(icon: Icons.home_outlined), selectedIcon: _AnimatedNavIcon(icon: Icons.home_rounded, selected: true), label: appTextForLanguage(appLocale.value.languageCode, 'home')),
+          NavigationDestination(icon: _AnimatedNavIcon(icon: Icons.add_circle_outline_rounded), selectedIcon: _AnimatedNavIcon(icon: Icons.add_circle_rounded, selected: true), label: appTextForLanguage(appLocale.value.languageCode, 'create')),
+          NavigationDestination(icon: _AnimatedNavIcon(icon: Icons.chat_bubble_outline_rounded), selectedIcon: _AnimatedNavIcon(icon: Icons.chat_bubble_rounded, selected: true), label: appTextForLanguage(appLocale.value.languageCode, 'messages')),
           NavigationDestination(
             icon: const NotificationBellIcon(),
             selectedIcon: const NotificationBellIcon(selected: true),
             label: appTextForLanguage(appLocale.value.languageCode, 'notifications'),
           ),
-          NavigationDestination(icon: Icon(Icons.add_box_outlined), selectedIcon: Icon(Icons.add_box), label: appTextForLanguage(appLocale.value.languageCode, 'create')),
-          NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: appTextForLanguage(appLocale.value.languageCode, 'messages')),
-          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: appTextForLanguage(appLocale.value.languageCode, 'profile')),
+          NavigationDestination(icon: _AnimatedNavIcon(icon: Icons.person_outline_rounded), selectedIcon: _AnimatedNavIcon(icon: Icons.person_rounded, selected: true), label: appTextForLanguage(appLocale.value.languageCode, 'profile')),
         ],
       ),
     );
