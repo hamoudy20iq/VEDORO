@@ -95,7 +95,7 @@ class DemoVideo {
     required this.url, required this.user, required this.caption,
     required this.music, required this.likes, this.status = 'approved',
     this.postId, this.authorId, this.likeCount = 0, this.commentCount = 0,
-    this.isLiked = false, this.isFollowing = false, this.thumbnailUrl,
+    this.isLiked = false, this.isFollowing = false, this.thumbnailUrl, this.audioSourcePostId,
   });
   final String url;
   final String user;
@@ -110,6 +110,7 @@ class DemoVideo {
   final bool isLiked;
   final bool isFollowing;
   final String? thumbnailUrl;
+  final String? audioSourcePostId;
 }
 
 const demoVideos = [
@@ -241,8 +242,10 @@ class NotificationBellIcon extends StatelessWidget {
 }
 
 class CreateVideoSheet extends StatefulWidget {
-  const CreateVideoSheet({super.key, required this.onUploaded});
+  const CreateVideoSheet({super.key, required this.onUploaded, this.audioSourcePostId, this.audioLabel});
   final VoidCallback onUploaded;
+  final String? audioSourcePostId;
+  final String? audioLabel;
 
   @override
   State<CreateVideoSheet> createState() => _CreateVideoSheetState();
@@ -322,6 +325,7 @@ class _CreateVideoSheetState extends State<CreateVideoSheet> {
         'media_path': path,
         'visibility': 'public',
         'moderation_status': 'approved',
+        if (widget.audioSourcePostId != null) 'audio_source_post_id': widget.audioSourcePostId,
       });
 
       if (!mounted) return;
@@ -351,6 +355,14 @@ class _CreateVideoSheetState extends State<CreateVideoSheet> {
             const Text('انشر فيديوك على VEDORO',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            if (widget.audioLabel != null) ...[
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: accent.withValues(alpha: .12), borderRadius: BorderRadius.circular(12)),
+                child: Row(children: [const Icon(Icons.music_note_rounded, color: accent), const SizedBox(width: 8), Expanded(child: Text('الصوت المختار: ${widget.audioLabel}', maxLines: 1, overflow: TextOverflow.ellipsis))]),
+              ),
+              const SizedBox(height: 12),
+            ],
             const SizedBox(height: 18),
             OutlinedButton.icon(
               onPressed: _busy ? null : _pickVideo,
@@ -411,7 +423,7 @@ class _FeedScreenState extends State<FeedScreen> {
     final user = client.auth.currentUser;
     if (user == null) return [];
     final rows = await client.from('posts')
-        .select('id, author_id, caption, media_path, thumbnail_path, moderation_status, created_at')
+        .select('id, author_id, caption, media_path, thumbnail_path, audio_source_post_id, moderation_status, created_at')
         .eq('visibility', 'public')
         .or('moderation_status.eq.approved,author_id.eq.${user.id}')
         .order('created_at', ascending: false)
@@ -503,7 +515,8 @@ class _FeedScreenState extends State<FeedScreen> {
           thumbnailUrl: thumbnailUrl,
           user: names[authorId] ?? '@vedoro',
           caption: (row['caption'] ?? '').toString(),
-          music: 'الصوت الأصلي',
+          music: row['audio_source_post_id'] == null ? 'الصوت الأصلي - ${names[authorId] ?? '@vedoro'}' : 'صوت مستخدم من VEDORO',
+          audioSourcePostId: (row['audio_source_post_id'] ?? postId).toString(),
           likes: '${likeCounts[postId] ?? 0}',
           likeCount: likeCounts[postId] ?? 0,
           commentCount: commentCounts[postId] ?? 0,
@@ -617,6 +630,7 @@ class _FeedScreenState extends State<FeedScreen> {
             },
             itemBuilder: (context, index) => RepaintBoundary(child: VideoFeedItem(
               key: ValueKey(videos[index].url), video: videos[index], active: current == index,
+              onVideoUploaded: () { if (mounted) setState(() => _videos = _loadVideos()); },
             )),
           ),
           SafeArea(child: Align(
@@ -630,9 +644,10 @@ class _FeedScreenState extends State<FeedScreen> {
 }
 
 class VideoFeedItem extends StatefulWidget {
-  const VideoFeedItem({super.key, required this.video, required this.active});
+  const VideoFeedItem({super.key, required this.video, required this.active, required this.onVideoUploaded});
   final DemoVideo video;
   final bool active;
+  final VoidCallback onVideoUploaded;
   @override
   State<VideoFeedItem> createState() => _VideoFeedItemState();
 }
@@ -698,6 +713,18 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     _saveViewProgress();
     controller?.dispose();
     super.dispose();
+  }
+
+  Future<void> _openAudioDetails() async {
+    final sourceId = widget.video.audioSourcePostId ?? widget.video.postId;
+    if (sourceId == null) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تفاصيل هذا الصوت غير متاحة حالياً.')));
+      return;
+    }
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => AudioDetailsPage(
+      audioSourcePostId: sourceId,
+      onUploaded: widget.onVideoUploaded,
+    )));
   }
 
   void _startViewTracking() {
@@ -1122,7 +1149,9 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
             const SizedBox(height: 20),
             _ActionButton(icon: Icons.share_outlined, label: 'مشاركة', onTap: () async { await Clipboard.setData(ClipboardData(text: widget.video.url)); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ رابط الفيديو'))); }),
             const SizedBox(height: 20),
-            _ActionButton(icon: muted ? Icons.volume_off : Icons.music_note, label: muted ? 'صامت' : 'الصوت', onTap: () async { setState(() => muted = !muted); if (controller?.value.isInitialized == true) await controller!.setVolume(muted ? 0 : 1); }),
+            _ActionButton(icon: Icons.music_note_rounded, label: 'الصوت', onTap: _openAudioDetails),
+            const SizedBox(height: 14),
+            _ActionButton(icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, label: muted ? 'تشغيل' : 'كتم', onTap: () async { setState(() => muted = !muted); if (controller?.value.isInitialized == true) await controller!.setVolume(muted ? 0 : 1); }),
             const SizedBox(height: 18),
             _ActionButton(icon: Icons.speed, label: '${playbackSpeed}x', onTap: _showPlaybackSpeed),
             const SizedBox(height: 18),
@@ -1154,9 +1183,9 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
             Text(widget.video.caption, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14)),
             const SizedBox(height: 10),
             Row(children: [
-              const Icon(Icons.music_note, size: 16),
+              const Icon(Icons.music_note_rounded, size: 16, color: accent),
               const SizedBox(width: 6),
-              Expanded(child: Text(widget.video.music, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12))),
+              Expanded(child: GestureDetector(onTap: _openAudioDetails, child: Text(widget.video.music, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, decoration: TextDecoration.underline)))),
             ]),
           ]),
         ),
@@ -2635,6 +2664,161 @@ class _ChatPageState extends State<ChatPage> {
   }
 }
 
+
+class AudioDetailsPage extends StatefulWidget {
+  const AudioDetailsPage({super.key, required this.audioSourcePostId, required this.onUploaded});
+  final String audioSourcePostId;
+  final VoidCallback onUploaded;
+  @override
+  State<AudioDetailsPage> createState() => _AudioDetailsPageState();
+}
+
+class _AudioDetailsPageState extends State<AudioDetailsPage> {
+  late Future<Map<String, dynamic>> _audio;
+  bool _openingCreate = false;
+  @override
+  void initState() { super.initState(); _audio = _loadAudio(); }
+
+  Future<Map<String, dynamic>> _loadAudio() async {
+    final client = Supabase.instance.client;
+    final sourceId = widget.audioSourcePostId;
+    final rows = await client.from('posts')
+        .select('id, author_id, caption, media_path, thumbnail_path, audio_source_post_id, created_at')
+        .or('id.eq.$sourceId,audio_source_post_id.eq.$sourceId')
+        .eq('post_type', 'video')
+        .eq('visibility', 'public')
+        .eq('moderation_status', 'approved')
+        .order('created_at', ascending: false)
+        .limit(120);
+    final sourceRows = rows.where((row) => row['id'].toString() == sourceId).toList();
+    if (sourceRows.isEmpty) throw Exception('الصوت غير متاح أو تم حذف الفيديو الأصلي.');
+    final source = sourceRows.first;
+    final authorIds = rows.map((row) => row['author_id'].toString()).toSet().toList();
+    final profiles = await client.from('profiles').select('id, username').inFilter('id', authorIds);
+    final names = <String, String>{for (final p in profiles) p['id'].toString(): '@${p['username'] ?? 'user'}'};
+    final items = <Map<String, dynamic>>[];
+    final usersWhoUsed = <String>{};
+    for (final row in rows) {
+      final id = row['id'].toString();
+      final authorId = row['author_id'].toString();
+      if (id != sourceId) usersWhoUsed.add(authorId);
+      final mediaPath = row['media_path']?.toString() ?? '';
+      if (mediaPath.isEmpty) continue;
+      String? videoUrl;
+      String? thumbnailUrl;
+      try { videoUrl = await client.storage.from('vedoro-videos').createSignedUrl(mediaPath, 3600); } catch (_) {}
+      final thumbPath = row['thumbnail_path']?.toString();
+      if (thumbPath != null && thumbPath.isNotEmpty) {
+        try { thumbnailUrl = await client.storage.from('vedoro-thumbnails').createSignedUrl(thumbPath, 3600); } catch (_) {}
+      }
+      if (videoUrl != null) items.add({
+        'id': id, 'username': names[authorId] ?? '@vedoro',
+        'caption': (row['caption'] ?? '').toString(),
+        'video_url': videoUrl, 'thumbnail_url': thumbnailUrl,
+        'is_original': id == sourceId,
+      });
+    }
+    String? sourceThumb;
+    final sourceThumbPath = source['thumbnail_path']?.toString();
+    if (sourceThumbPath != null && sourceThumbPath.isNotEmpty) {
+      try { sourceThumb = await client.storage.from('vedoro-thumbnails').createSignedUrl(sourceThumbPath, 3600); } catch (_) {}
+    }
+    return {
+      'title': 'الصوت الأصلي - ${names[source['author_id'].toString()] ?? '@vedoro'}',
+      'owner': names[source['author_id'].toString()] ?? '@vedoro',
+      'thumbnail_url': sourceThumb, 'items': items, 'use_count': usersWhoUsed.length,
+    };
+  }
+
+  Future<void> _useAudio(String label) async {
+    if (_openingCreate) return;
+    setState(() => _openingCreate = true);
+    await showModalBottomSheet<void>(
+      context: context, isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      builder: (_) => CreateVideoSheet(
+        audioSourcePostId: widget.audioSourcePostId,
+        audioLabel: label,
+        onUploaded: () {
+          widget.onUploaded();
+          if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
+        },
+      ),
+    );
+    if (mounted) setState(() => _openingCreate = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('الصوت')),
+    body: FutureBuilder<Map<String, dynamic>>(
+      future: _audio,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: accent));
+        if (snapshot.hasError) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('تعذر تحميل الصوت: ${snapshot.error}', textAlign: TextAlign.center)));
+        final data = snapshot.data!;
+        final items = (data['items'] as List).cast<Map<String, dynamic>>();
+        return Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+            child: Row(children: [
+              ClipRRect(borderRadius: BorderRadius.circular(16), child: SizedBox(
+                width: 104, height: 104,
+                child: data['thumbnail_url'] != null
+                  ? Image.network(data['thumbnail_url'], fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF241A3B), child: Icon(Icons.music_note_rounded, size: 42, color: accent)))
+                  : const ColoredBox(color: Color(0xFF241A3B), child: Icon(Icons.music_note_rounded, size: 42, color: accent)),
+              )),
+              const SizedBox(width: 14),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(data['title'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 5),
+                Text(data['owner'].toString(), style: const TextStyle(color: Colors.white60)),
+                const SizedBox(height: 8),
+                Row(children: [const Icon(Icons.video_library_outlined, size: 17, color: accent), const SizedBox(width: 5), Text('${data['use_count']} مستخدم استخدموا هذا الصوت', style: const TextStyle(fontSize: 12, color: Colors.white70))]),
+              ])),
+            ]),
+          ),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _openingCreate ? null : () => _useAudio(data['title'].toString()),
+              icon: const Icon(Icons.add_rounded), label: const Text('استخدم هذا الصوت'),
+              style: FilledButton.styleFrom(backgroundColor: accent, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 13)),
+            ),
+          )),
+          const Padding(padding: EdgeInsets.fromLTRB(18, 20, 18, 10), child: Align(alignment: Alignment.centerRight, child: Text('الفيديوهات التي استخدمت هذا الصوت', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)))),
+          Expanded(child: items.isEmpty
+            ? const Center(child: Text('لا توجد فيديوهات بهذا الصوت بعد', style: TextStyle(color: Colors.white54)))
+            : GridView.builder(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 8, mainAxisSpacing: 10, childAspectRatio: .58),
+                itemCount: items.length,
+                itemBuilder: (context, index) {
+                  final item = items[index];
+                  return GestureDetector(
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatVideoPage(url: item['video_url'].toString()))),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Stack(fit: StackFit.expand, children: [
+                        if (item['thumbnail_url'] != null)
+                          Image.network(item['thumbnail_url'], fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF241A3B), child: Icon(Icons.play_arrow_rounded, color: Colors.white)))
+                        else
+                          const ColoredBox(color: Color(0xFF241A3B), child: Icon(Icons.play_arrow_rounded, color: Colors.white)),
+                        const Align(alignment: Alignment.center, child: Icon(Icons.play_circle_fill_rounded, size: 34, color: Colors.white70)),
+                        if (item['is_original'] == true) const Positioned(top: 6, right: 6, child: Icon(Icons.music_note_rounded, color: Colors.white, size: 18)),
+                      ]))),
+                      const SizedBox(height: 5),
+                      Text(item['username'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                      Text(item['caption'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: Colors.white54)),
+                    ]),
+                  );
+                },
+              ),
+          ),
+        ]);
+      },
+    ),
+  );
+}
 
 class ChatVideoPage extends StatefulWidget {
   const ChatVideoPage({super.key, required this.url});
