@@ -2807,8 +2807,9 @@ class _ProfilePageState extends State<ProfilePage> {
     if (save == true) {
       setState(() => _editing = true);
       try {
+        final normalizedUsername = username.text.trim().toLowerCase();
         await Supabase.instance.client.from('profiles').update({
-          'username': username.text.trim(),
+          'username': normalizedUsername,
           'display_name': displayName.text.trim(),
           'bio': bio.text.trim(),
           'updated_at': DateTime.now().toUtc().toIso8601String(),
@@ -2818,7 +2819,14 @@ class _ProfilePageState extends State<ProfilePage> {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث ملفك الشخصي 💜')));
         }
       } catch (e) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تحديث الملف: $e')));
+        if (mounted) {
+          final errorText = e.toString();
+          final message = errorText.contains('profiles_username_normalized_unique_idx') ||
+                  errorText.contains('23505')
+              ? 'اسم المستخدم محجوز بالفعل، اختَر اسماً آخر.'
+              : 'تعذر تحديث الملف: $e';
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+        }
       } finally {
         if (mounted) setState(() => _editing = false);
       }
