@@ -1167,20 +1167,54 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
   }
 }
 
-class _ActionButton extends StatelessWidget {
+class _ActionButton extends StatefulWidget {
   const _ActionButton({required this.icon, required this.label, required this.onTap, this.color = Colors.white});
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final Color color;
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    child: Column(children: [
-      Icon(icon, size: 32, color: color, shadows: const [Shadow(color: Colors.black54, blurRadius: 8)]),
-      const SizedBox(height: 5),
-      Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, shadows: [Shadow(color: Colors.black, blurRadius: 5)])),
-    ]),
+  State<_ActionButton> createState() => _ActionButtonState();
+}
+
+class _ActionButtonState extends State<_ActionButton> {
+  bool _pressed = false;
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTapDown: (_) => setState(() => _pressed = true),
+    onTapCancel: () => setState(() => _pressed = false),
+    onTapUp: (_) => setState(() => _pressed = false),
+    onTap: widget.onTap,
+    child: AnimatedScale(
+      scale: _pressed ? .84 : 1,
+      duration: const Duration(milliseconds: 140),
+      curve: Curves.easeOutBack,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.all(7),
+          decoration: BoxDecoration(color: _pressed ? widget.color.withValues(alpha: .18) : Colors.transparent, shape: BoxShape.circle),
+          child: Icon(widget.icon, size: 31, color: widget.color, shadows: const [Shadow(color: Colors.black54, blurRadius: 8)]),
+        ),
+        const SizedBox(height: 3),
+        Text(widget.label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, shadows: [Shadow(color: Colors.black, blurRadius: 5)])),
+      ]),
+    ),
+  );
+}
+
+class _AnimatedNavIcon extends StatelessWidget {
+  const _AnimatedNavIcon({required this.icon, this.selected = false});
+  final IconData icon;
+  final bool selected;
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: .82, end: selected ? 1.12 : 1),
+    duration: const Duration(milliseconds: 260),
+    curve: Curves.easeOutBack,
+    builder: (context, scale, child) => Transform.scale(scale: scale, child: child),
+    child: Icon(icon, size: 25),
   );
 }
 
