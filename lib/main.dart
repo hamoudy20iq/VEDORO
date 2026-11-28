@@ -3208,6 +3208,7 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   late Future<Map<String, int>> _stats;
   late Future<Map<String, dynamic>> _profile;
+  late Future<List<Map<String, dynamic>>> _highlights;
   bool _editing = false;
 
   @override
@@ -3215,12 +3216,21 @@ class _ProfilePageState extends State<ProfilePage> {
     super.initState();
     _stats = _loadStats();
     _profile = _loadProfile();
+    _highlights = _loadHighlights();
+  }
+
+  Future<List<Map<String, dynamic>>> _loadHighlights() async {
+    final rows = await Supabase.instance.client.from('story_highlights')
+      .select('id, title, position, story_highlight_items(id)')
+      .eq('user_id', Supabase.instance.client.auth.currentUser!.id)
+      .order('position').order('created_at');
+    return List<Map<String, dynamic>>.from(rows);
   }
 
   Future<Map<String, dynamic>> _loadProfile() async {
     final user = Supabase.instance.client.auth.currentUser!;
     final row = await Supabase.instance.client.from('profiles')
-      .select('username, display_name, bio, avatar_path, is_private, is_verified, verification_status, last_username_change_at, last_display_name_change_at')
+      .select('username, display_name, bio, avatar_path, cover_path, is_private, is_verified, verification_status, last_username_change_at, last_display_name_change_at')
       .eq('id', user.id).maybeSingle();
     return row ?? {
       'username': user.userMetadata?['username'] ?? 'user',
@@ -3229,6 +3239,190 @@ class _ProfilePageState extends State<ProfilePage> {
     };
   }
 
+
+  Future<void> _changeCover() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null || _editing) return;
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery, imageQuality: 86, maxWidth: 1800,
+      );
+      if (picked == null || !mounted) return;
+      final file = File(picked.path);
+      if (await file.length() > 5 * 1024 * 1024) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('حجم صورة الغلاف يجب أن يكون أقل من 5 ميغابايت')),
+        );
+        return;
+      }
+      final ext = picked.path.split('.').last.toLowerCase();
+      const types = {'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp'};
+      final mime = types[ext];
+      if (mime == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('الصيغ المدعومة: JPG و PNG و WEBP')),
+        );
+        return;
+      }
+      setState(() => _editing = true);
+      final path = '${user.id}/${DateTime.now().microsecondsSinceEpoch}.$ext';
+      await Supabase.instance.client.storage.from('vedoro-covers').upload(
+        path, file, fileOptions: FileOptions(contentType: mime, upsert: false),
+      );
+      await Supabase.instance.client.from('profiles').update({
+        'cover_path': path,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('id', user.id);
+      if (!mounted) return;
+      setState(() => _profile = _loadProfile());
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم تحديث صورة الغلاف 💜')),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر تغيير صورة الغلاف: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _editing = false);
+    }
+  }
+
+  Future<void> _createStoryHighlight() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null || _editing) return;
+    try {
+      final rows = await client.from('stories')
+        .select('id, user_id, media_path, media_type, caption, created_at, expires_at')
+        .eq('user_id', user.id)
+        .gt('expires_at', DateTime.now().toUtc().toIso8601String())
+        .order('created_at', ascending: false);
+      final stories = List<Map<String, dynamic>>.from(rows);
+      if (!mounted) return;
+      if (stories.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('ما عندك قصص نشطة حالياً حتى تضيفها للمميزة.')),
+        );
+        return;
+      }
+      final titleController = TextEditingController(text: 'قصصي');
+      final selected = <String>{stories.first['id'].toString()};
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, refresh) => AlertDialog(
+            title: const Text('إنشاء قصة مميزة'),
+            content: SizedBox(
+              width: double.maxFinite,
+              height: 390,
+              child: Column(children: [
+                TextField(
+                  controller: titleController,
+                  maxLength: 24,
+                  decoration: const InputDecoration(labelText: 'اسم المجموعة'),
+                ),
+                const SizedBox(height: 8),
+                Expanded(child: ListView.builder(
+                  itemCount: stories.length,
+                  itemBuilder: (context, index) {
+                    final story = stories[index];
+                    final id = story['id'].toString();
+                    final isVideo = story['media_type'] == 'video';
+                    return CheckboxListTile(
+                      value: selected.contains(id),
+                      activeColor: accent,
+                      onChanged: (value) => refresh(() {
+                        if (value == true) { selected.add(id); } else { selected.remove(id); }
+                      }),
+                      title: Text(isVideo ? 'قصة فيديو' : 'قصة صورة'),
+                      subtitle: Text((story['caption'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      secondary: Icon(isVideo ? Icons.videocam_outlined : Icons.image_outlined, color: accent),
+                    );
+                  },
+                )),
+              ]),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
+              FilledButton(
+                onPressed: selected.isEmpty || titleController.text.trim().isEmpty
+                  ? null : () => Navigator.pop(dialogContext, true),
+                child: const Text('حفظ بالمميزة'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (confirmed != true || !mounted) { titleController.dispose(); return; }
+      setState(() => _editing = true);
+      final group = await client.from('story_highlights').insert({
+        'user_id': user.id,
+        'title': titleController.text.trim(),
+        'position': 0,
+      }).select('id').single();
+      final groupId = group['id'].toString();
+      try {
+        final chosen = stories.where((story) => selected.contains(story['id'].toString())).toList();
+        await client.from('story_highlight_items').insert([
+          for (var i = 0; i < chosen.length; i++)
+            {'highlight_id': groupId, 'story_id': chosen[i]['id'], 'position': i}
+        ]);
+      } catch (_) {
+        try { await client.from('story_highlights').delete().eq('id', groupId); } catch (_) {}
+        rethrow;
+      }
+      if (mounted) {
+        setState(() => _highlights = _loadHighlights());
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم حفظ القصص بالمميزة وستبقى في ملفك دائماً 💜')),
+        );
+      }
+      titleController.dispose();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر حفظ القصص المميزة: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _editing = false);
+    }
+  }
+
+  Future<void> _openStoryHighlight(Map<String, dynamic> highlight) async {
+    try {
+      final rows = await Supabase.instance.client.from('story_highlight_items')
+        .select('position, stories(id, user_id, media_path, media_type, caption, created_at, expires_at)')
+        .eq('highlight_id', highlight['id'])
+        .order('position');
+      final stories = <Map<String, dynamic>>[];
+      for (final row in rows) {
+        final story = row['stories'];
+        if (story is Map) stories.add(Map<String, dynamic>.from(story));
+      }
+      if (!mounted) return;
+      if (stories.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('هذه المجموعة فارغة.')));
+        return;
+      }
+      Navigator.push(context, MaterialPageRoute(
+        builder: (_) => StoryViewerPage(stories: stories),
+      ));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر فتح القصص المميزة: $e')),
+      );
+    }
+  }
+
+  Future<void> _deleteStoryHighlight(String id) async {
+    try {
+      await Supabase.instance.client.from('story_highlights').delete().eq('id', id);
+      if (mounted) setState(() => _highlights = _loadHighlights());
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر حذف المجموعة: $e')),
+      );
+    }
+  }
 
   Future<void> _requestVerification() async {
     try {
@@ -3424,8 +3618,9 @@ class _ProfilePageState extends State<ProfilePage> {
     setState(() {
       _profile = _loadProfile();
       _stats = _loadStats();
+      _highlights = _loadHighlights();
     });
-    await Future.wait([_profile, _stats]);
+    await Future.wait([_profile, _stats, _highlights]);
   }
 
   Widget _profileAction(IconData icon, String label, VoidCallback onTap) {
@@ -3489,6 +3684,48 @@ class _ProfilePageState extends State<ProfilePage> {
             final bio = (p['bio'] ?? '').toString();
             return Column(children: [
               const SizedBox(height: 5),
+              SizedBox(
+                width: double.infinity,
+                height: 108,
+                child: Stack(fit: StackFit.expand, children: [
+                  if ((p['cover_path'] ?? '').toString().isNotEmpty)
+                    Image.network(
+                      Supabase.instance.client.storage.from('vedoro-covers').getPublicUrl(p['cover_path'].toString()),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        decoration: BoxDecoration(gradient: LinearGradient(
+                          colors: [accent.withValues(alpha: .55), const Color(0xFF171323)],
+                        )),
+                      ),
+                    )
+                  else
+                    Container(
+                      decoration: BoxDecoration(gradient: LinearGradient(
+                        colors: [accent.withValues(alpha: .45), const Color(0xFF171323)],
+                      )),
+                      child: const Center(child: Icon(Icons.photo_outlined, color: Colors.white38, size: 30)),
+                    ),
+                  Positioned(
+                    left: 12, bottom: 10,
+                    child: Material(
+                      color: Colors.black54, borderRadius: BorderRadius.circular(20),
+                      child: InkWell(
+                        onTap: _editing ? null : _changeCover,
+                        borderRadius: BorderRadius.circular(20),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                          child: Row(children: [
+                            Icon(Icons.camera_alt_outlined, size: 15, color: Colors.white),
+                            SizedBox(width: 5),
+                            Text('تغيير الغلاف', style: TextStyle(fontSize: 11)),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 10),
               Stack(children: [
                 CircleAvatar(
                   radius: 43,
@@ -3564,6 +3801,63 @@ class _ProfilePageState extends State<ProfilePage> {
                     maxLines: 2, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: Colors.white60, fontSize: 12)),
                 ),
+              const SizedBox(height: 10),
+              FutureBuilder<List<Map<String, dynamic>>>(
+                future: _highlights,
+                builder: (context, highlightsSnapshot) {
+                  final highlights = highlightsSnapshot.data ?? [];
+                  return SizedBox(
+                    height: 102,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      children: [
+                        GestureDetector(
+                          onTap: _editing ? null : _createStoryHighlight,
+                          child: SizedBox(width: 76, child: Column(children: [
+                            Container(
+                              width: 64, height: 64,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(color: accent, width: 1.5),
+                                color: accent.withValues(alpha: .12),
+                              ),
+                              child: const Icon(Icons.add_rounded, color: accent, size: 30),
+                            ),
+                            const SizedBox(height: 5),
+                            const Text('جديد', style: TextStyle(fontSize: 11)),
+                          ])),
+                        ),
+                        ...highlights.map((highlight) => GestureDetector(
+                          onTap: () => _openStoryHighlight(highlight),
+                          onLongPress: () => showModalBottomSheet(
+                            context: context,
+                            builder: (ctx) => SafeArea(child: ListTile(
+                              leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                              title: const Text('حذف المجموعة المميزة'),
+                              onTap: () { Navigator.pop(ctx); _deleteStoryHighlight(highlight['id'].toString()); },
+                            )),
+                          ),
+                          child: SizedBox(width: 76, child: Column(children: [
+                            Container(
+                              width: 64, height: 64,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(color: accent, width: 2),
+                                gradient: LinearGradient(colors: [accent.withValues(alpha: .65), const Color(0xFF211A36)]),
+                              ),
+                              child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 27),
+                            ),
+                            const SizedBox(height: 5),
+                            Text(highlight['title'].toString(), maxLines: 1,
+                              overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10)),
+                          ])),
+                        )),
+                      ],
+                    ),
+                  );
+                },
+              ),
               const SizedBox(height: 5),
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 _profileAction(Icons.edit_rounded, 'تعديل الملف', _editing ? () {} : () => _editProfile(p)),
