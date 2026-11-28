@@ -6,6 +6,8 @@ import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:record/record.dart';
+import 'package:just_audio/just_audio.dart';
 import 'auth_gate.dart';
 import 'app_localizations.dart';
 import 'gem_wallet_page.dart';
@@ -1566,12 +1568,31 @@ class StoryTray extends StatefulWidget {
 
 class _StoryTrayState extends State<StoryTray> {
   late Future<List<Map<String, dynamic>>> _stories;
+  late Future<List<Map<String, dynamic>>> _notes;
   bool _uploading = false;
 
   @override
   void initState() {
     super.initState();
     _stories = _loadStories();
+    _notes = _loadNotes();
+  }
+
+  Future<List<Map<String, dynamic>>> _loadNotes() async {
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser!.id;
+    final following = await client.from('follows').select('followed_id').eq('follower_id', uid);
+    final ids = <String>{uid, ...following.map((r) => r['followed_id'].toString())}.toList();
+    final rows = await client.from('profiles')
+      .select('id, username, avatar_path, note_text, note_audio_path, note_updated_at')
+      .inFilter('id', ids);
+    final cutoff = DateTime.now().toUtc().subtract(const Duration(hours: 24));
+    return List<Map<String, dynamic>>.from(rows).where((p) {
+      if (p['note_updated_at'] == null) return false;
+      final updated = DateTime.tryParse(p['note_updated_at'].toString());
+      return updated != null && updated.isAfter(cutoff) &&
+        (((p['note_text'] ?? '').toString().isNotEmpty) || ((p['note_audio_path'] ?? '').toString().isNotEmpty));
+    }).toList();
   }
 
   Future<List<Map<String, dynamic>>> _loadStories() async {
@@ -1593,6 +1614,171 @@ class _StoryTrayState extends State<StoryTray> {
     return stories;
   }
 
+  Future<void> _editTextNote() async {
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser!.id;
+    final current = await client.from('profiles').select('note_text').eq('id', uid).maybeSingle();
+    final controller = TextEditingController(text: current?['note_text']?.toString() ?? '');
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ملاحظة جديدة'),
+        content: TextField(
+          controller: controller, autofocus: true, maxLength: 80, maxLines: 3,
+          decoration: const InputDecoration(hintText: 'بماذا تفكر؟', counterText: '80 حرف كحد أقصى'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (text == null || !mounted) return;
+    try {
+      await client.from('profiles').update({
+        'note_text': text.isEmpty ? null : text,
+        'note_audio_path': null,
+        'note_updated_at': text.isEmpty ? null : DateTime.now().toUtc().toIso8601String(),
+      }).eq('id', uid);
+      if (mounted) setState(() => _notes = _loadNotes());
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر حفظ الملاحظة: $e')));
+    }
+  }
+
+  Future<void> _recordVoiceNote() async {
+    final recorder = AudioRecorder();
+    final uid = Supabase.instance.client.auth.currentUser!.id;
+    String? localPath;
+    try {
+      if (!await recorder.hasPermission()) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('يجب السماح باستخدام المايكروفون')));
+        return;
+      }
+      localPath = '${Directory.systemTemp.path}/vedoro_note_${DateTime.now().microsecondsSinceEpoch}.m4a';
+      await recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100), path: localPath);
+      final save = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: const Text('تسجيل ملاحظة صوتية'),
+          content: const Row(children: [
+            Icon(Icons.mic, color: Colors.redAccent),
+            SizedBox(width: 10),
+            Expanded(child: Text('التسجيل جارٍ... اضغط حفظ عند الانتهاء')),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حفظ التسجيل')),
+          ],
+        ),
+      );
+      final stopped = await recorder.stop();
+      if (save != true || stopped == null || !mounted) return;
+      final file = File(stopped);
+      final path = '$uid/${DateTime.now().microsecondsSinceEpoch}.m4a';
+      await Supabase.instance.client.storage.from('vedoro-notes').upload(
+        path, file, fileOptions: const FileOptions(contentType: 'audio/mp4', upsert: false),
+      );
+      await Supabase.instance.client.from('profiles').update({
+        'note_text': null,
+        'note_audio_path': path,
+        'note_updated_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('id', uid);
+      if (mounted) {
+        setState(() => _notes = _loadNotes());
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نشر ملاحظتك الصوتية 🎙️')));
+      }
+    } catch (e) {
+      try { await recorder.cancel(); } catch (_) {}
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تسجيل الملاحظة: $e')));
+    } finally {
+      await recorder.dispose();
+      if (localPath != null) { try { final file = File(localPath); if (await file.exists()) await file.delete(); } catch (_) {} }
+    }
+  }
+
+  Future<void> _showNote(Map<String, dynamic> note) async {
+    final audioPath = note['note_audio_path']?.toString();
+    if (audioPath != null && audioPath.isNotEmpty) {
+      try {
+        final url = await Supabase.instance.client.storage.from('vedoro-notes').createSignedUrl(audioPath, 900);
+        if (!mounted) return;
+        showModalBottomSheet(context: context, showDragHandle: true,
+          builder: (_) => SafeArea(child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text('@${note['username'] ?? 'user'}', style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 16),
+              NoteAudioPlayer(url: url),
+              const SizedBox(height: 10),
+            ]),
+          )));
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تشغيل الصوت: $e')));
+      }
+    } else {
+      if (!mounted) return;
+      showDialog(context: context, builder: (_) => AlertDialog(
+        title: Text('@${note['username'] ?? 'user'}'),
+        content: Text(note['note_text']?.toString() ?? ''),
+      ));
+    }
+  }
+
+  Future<void> _manageCloseFriends() async {
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser!.id;
+    try {
+      final follows = await client.from('follows').select('followed_id').eq('follower_id', uid);
+      final ids = follows.map((r) => r['followed_id'].toString()).toList();
+      if (ids.isEmpty) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تابع بعض الحسابات أولاً حتى تضيفها للأصدقاء المفضلين.')));
+        return;
+      }
+      final profiles = await client.from('profiles').select('id, username, avatar_path').inFilter('id', ids);
+      final existingRows = await client.from('story_close_friends').select('friend_id').eq('owner_id', uid);
+      final selected = <String>{...existingRows.map((r) => r['friend_id'].toString())};
+      if (!mounted) return;
+      await showModalBottomSheet(
+        context: context, isScrollControlled: true, showDragHandle: true,
+        builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => SafeArea(
+          child: SizedBox(height: 520, child: Column(children: [
+            const Padding(padding: EdgeInsets.all(12), child: Text('الأصدقاء المفضلون للقصة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+            const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('اختر الأشخاص الذين يمكنهم مشاهدة قصص الأصدقاء المفضلين.', textAlign: TextAlign.center)),
+            Expanded(child: ListView(children: profiles.map((p) {
+              final id = p['id'].toString();
+              return CheckboxListTile(
+                value: selected.contains(id), activeColor: accent,
+                onChanged: (v) => refresh(() { if (v == true) { selected.add(id); } else { selected.remove(id); } }),
+                secondary: VedoroAvatar(path: p['avatar_path']?.toString(), radius: 21),
+                title: Text('@${p['username'] ?? 'user'}'),
+              );
+            }).toList())),
+            Padding(padding: const EdgeInsets.all(12), child: FilledButton(
+              onPressed: () async {
+                try {
+                  await client.from('story_close_friends').delete().eq('owner_id', uid);
+                  if (selected.isNotEmpty) await client.from('story_close_friends').insert([
+                    for (final id in selected) {'owner_id': uid, 'friend_id': id}
+                  ]);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث الأصدقاء المفضلين 💚')));
+                } catch (e) {
+                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر حفظ القائمة: $e')));
+                }
+              },
+              child: const Text('حفظ القائمة'),
+            )),
+          ])),
+        )),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تحميل الأصدقاء: $e')));
+    }
+  }
+
   Future<void> _addStory() async {
     if (_uploading) return;
     final user = Supabase.instance.client.auth.currentUser;
@@ -1604,15 +1790,19 @@ class _StoryTrayState extends State<StoryTray> {
       builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
         const Padding(padding: EdgeInsets.all(12), child: Text('إنشاء قصة جديدة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
         ListTile(leading: const Icon(Icons.image_outlined, color: accent), title: const Text('نشر صورة'), onTap: () => Navigator.pop(ctx, 'image')),
+        ListTile(leading: const Icon(Icons.people_alt_outlined, color: Colors.green), title: const Text('صورة للأصدقاء المفضلين'), onTap: () => Navigator.pop(ctx, 'image_close')),
         ListTile(leading: const Icon(Icons.video_library_outlined, color: accent), title: const Text('نشر فيديو قصير'), onTap: () => Navigator.pop(ctx, 'video')),
+        ListTile(leading: const Icon(Icons.people_alt_outlined, color: Colors.green), title: const Text('فيديو للأصدقاء المفضلين'), onTap: () => Navigator.pop(ctx, 'video_close')),
         const SizedBox(height: 8),
       ])),
     );
     if (choice == null || !mounted) return;
+    final closeFriendsOnly = choice.endsWith('_close');
+    final mediaChoice = choice.startsWith('image') ? 'image' : 'video';
 
     XFile? picked;
     try {
-      if (choice == 'image') {
+      if (mediaChoice == 'image') {
         picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 88, maxWidth: 1600);
       } else {
         picked = await ImagePicker().pickVideo(source: ImageSource.gallery, maxDuration: const Duration(seconds: 30));
@@ -1629,7 +1819,7 @@ class _StoryTrayState extends State<StoryTray> {
       return;
     }
     final ext = picked.path.split('.').last.toLowerCase();
-    final mime = choice == 'image'
+    final mime = mediaChoice == 'image'
       ? switch (ext) { 'png' => 'image/png', 'webp' => 'image/webp', 'jpg' || 'jpeg' => 'image/jpeg', _ => '' }
       : switch (ext) { 'mov' => 'video/quicktime', 'mp4' => 'video/mp4', _ => '' };
     if (mime.isEmpty) {
@@ -1665,12 +1855,13 @@ class _StoryTrayState extends State<StoryTray> {
         'media_path': path,
         'media_type': choice,
         'caption': caption,
+        'audience': closeFriendsOnly ? 'close_friends' : 'followers',
         'expires_at': DateTime.now().toUtc().add(const Duration(hours: 24)).toIso8601String(),
       });
       if (mounted) {
         setState(() => _stories = _loadStories());
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(choice == 'image' ? 'نُشرت صورتك كقصة لمدة 24 ساعة 💜' : 'نُشر فيديو القصة لمدة 24 ساعة 💜')),
+          SnackBar(content: Text(mediaChoice == 'image' ? 'نُشرت صورتك كقصة لمدة 24 ساعة 💜' : 'نُشر فيديو القصة لمدة 24 ساعة 💜')),
         );
       }
     } catch (e) {
@@ -1685,7 +1876,7 @@ class _StoryTrayState extends State<StoryTray> {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: 112,
+    height: 190,
     child: FutureBuilder<List<Map<String, dynamic>>>(
       future: _stories,
       builder: (context, snapshot) {
@@ -1697,8 +1888,52 @@ class _StoryTrayState extends State<StoryTray> {
         final users = grouped.entries.toList();
         final uid = Supabase.instance.client.auth.currentUser?.id;
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('القصص', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
+          SizedBox(height: 70, child: FutureBuilder<List<Map<String, dynamic>>>(
+            future: _notes,
+            builder: (context, notesSnapshot) {
+              final notes = notesSnapshot.data ?? [];
+              final uid = Supabase.instance.client.auth.currentUser?.id;
+              final mine = notes.where((n) => n['id'].toString() == uid).firstOrNull;
+              return ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                children: [
+                  SizedBox(width: 72, child: Column(children: [
+                    GestureDetector(onTap: _editTextNote, child: Stack(alignment: Alignment.bottomRight, children: [
+                      const VedoroAvatar(radius: 22),
+                      Container(width: 18, height: 18, decoration: const BoxDecoration(color: accent, shape: BoxShape.circle),
+                        child: const Icon(Icons.add, color: Colors.white, size: 13)),
+                    ])),
+                    const SizedBox(height: 3),
+                    const Text('ملاحظتك', style: TextStyle(fontSize: 10)),
+                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      GestureDetector(onTap: _editTextNote, child: const Icon(Icons.text_fields, size: 15, color: accent)),
+                      const SizedBox(width: 7),
+                      GestureDetector(onTap: _recordVoiceNote, child: const Icon(Icons.mic_none, size: 15, color: accent)),
+                    ]),
+                  ])),
+                  ...notes.where((n) => n['id'].toString() != uid).map((note) => GestureDetector(
+                    onTap: () => _showNote(note),
+                    child: SizedBox(width: 76, child: Column(children: [
+                      Container(width: 48, height: 48,
+                        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: accent, width: 2)),
+                        child: ClipOval(child: VedoroAvatar(path: note['avatar_path']?.toString(), radius: 23))),
+                      const SizedBox(height: 3),
+                      Text('@${note['username'] ?? 'user'}', style: const TextStyle(fontSize: 9), overflow: TextOverflow.ellipsis),
+                      Icon(note['note_audio_path'] == null ? Icons.chat_bubble_outline : Icons.graphic_eq, size: 13, color: accent),
+                    ])),
+                  )),
+                ],
+              );
+            },
+          )),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(children: [
+              const Expanded(child: Text('القصص', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
+              IconButton(onPressed: _manageCloseFriends, tooltip: 'الأصدقاء المفضلون', icon: const Icon(Icons.people_alt_outlined, color: Colors.green, size: 20)),
+            ]),
+          ),
           Expanded(child: ListView(
             scrollDirection: Axis.horizontal,
             children: [
@@ -1747,6 +1982,43 @@ class _StoryTrayState extends State<StoryTray> {
       },
     ),
   );
+}
+
+class NoteAudioPlayer extends StatefulWidget {
+  const NoteAudioPlayer({super.key, required this.url});
+  final String url;
+  @override
+  State<NoteAudioPlayer> createState() => _NoteAudioPlayerState();
+}
+class _NoteAudioPlayerState extends State<NoteAudioPlayer> {
+  late final AudioPlayer _player;
+  bool _ready = false;
+  bool _playing = false;
+  @override
+  void initState() {
+    super.initState();
+    _player = AudioPlayer();
+    _player.setUrl(widget.url).then((_) { if (mounted) setState(() => _ready = true); }).catchError((_) {});
+    _player.playerStateStream.listen((state) { if (mounted) setState(() => _playing = state.playing); });
+  }
+  @override
+  void dispose() { _player.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => Row(children: [
+    IconButton(onPressed: !_ready ? null : () async {
+      if (_playing) { await _player.pause(); } else {
+        if (_player.processingState == ProcessingState.completed) await _player.seek(Duration.zero);
+        await _player.play();
+      }
+    }, icon: Icon(_playing ? Icons.pause_circle : Icons.play_circle, color: accent, size: 34)),
+    const Expanded(child: Text('ملاحظة صوتية')),
+    StreamBuilder<Duration?>(stream: _player.durationStream, builder: (context, d) =>
+      StreamBuilder<Duration>(stream: _player.positionStream, builder: (context, p) {
+        final total = d.data ?? Duration.zero;
+        final pos = p.data ?? Duration.zero;
+        return Text('${pos.inSeconds}s / ${total.inSeconds}s', style: const TextStyle(fontSize: 11));
+      })),
+  ]);
 }
 
 class StoryVideoPlayer extends StatefulWidget {
