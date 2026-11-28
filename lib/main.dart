@@ -179,7 +179,7 @@ class _MainScreenState extends State<MainScreen> {
       body: IndexedStack(index: tab, children: pages),
       bottomNavigationBar: NavigationBar(
         height: 68,
-        backgroundColor: const Color(0xFF111118),
+        backgroundColor: Theme.of(context).colorScheme.surface,
         indicatorColor: accent.withValues(alpha: .18),
         selectedIndex: tab,
         onDestinationSelected: openTab,
