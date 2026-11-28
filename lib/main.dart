@@ -148,7 +148,7 @@ class _MainScreenState extends State<MainScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF191922),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       showDragHandle: true,
       builder: (sheetContext) => CreateVideoSheet(
         onUploaded: () {
@@ -600,7 +600,7 @@ class _FeedScreenState extends State<FeedScreen> {
       }
       return RefreshIndicator(
         color: accent,
-        backgroundColor: const Color(0xFF171720),
+        backgroundColor: Theme.of(context).colorScheme.surface,
         displacement: 72,
         onRefresh: () async {
           final fresh = _loadVideos();
@@ -746,7 +746,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
     final selected = await showModalBottomSheet<double>(
       context: context,
-      backgroundColor: const Color(0xFF171720),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (ctx) => SafeArea(child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -824,7 +824,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     final reasons = ['محتوى مسيء أو تنمّر', 'عنف أو محتوى خطير', 'محتوى جنسي', 'احتيال أو انتحال', 'حقوق ملكية', 'سبب آخر'];
     final reason = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: const Color(0xFF171720),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
         const Padding(padding: EdgeInsets.all(16), child: Text('الإبلاغ عن الفيديو', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
         ...reasons.map((item) => ListTile(title: Text(item), onTap: () => Navigator.pop(ctx, item))),
@@ -1006,7 +1006,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF171720),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, refreshSheet) {
           if (!commentsLoading && comments.isEmpty) {
@@ -1245,7 +1245,7 @@ class _StoryTrayState extends State<StoryTray> {
     if (user == null) return;
     final choice = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: const Color(0xFF191922),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       showDragHandle: true,
       builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
         const Padding(padding: EdgeInsets.all(12), child: Text('إنشاء قصة جديدة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
@@ -1570,7 +1570,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
       final byId = {for (final p in profiles) p['id'].toString(): p};
       if (!mounted) return;
       showModalBottomSheet(
-        context: context, backgroundColor: const Color(0xFF171720),
+        context: context, backgroundColor: Theme.of(context).colorScheme.surface,
         isScrollControlled: true, showDragHandle: true,
         builder: (ctx) => SafeArea(child: SizedBox(height: 440, child: Column(children: [
           Padding(padding: const EdgeInsets.all(12), child: Text(
@@ -2032,7 +2032,7 @@ class _MessagesPageState extends State<MessagesPage> {
     final client = Supabase.instance.client;
     final query = TextEditingController();
     final chosen = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context, isScrollControlled: true, backgroundColor: const Color(0xFF171720),
+      context: context, isScrollControlled: true, backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => SafeArea(
         child: Padding(
           padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
@@ -2308,7 +2308,7 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _showReactions(String messageId, {required bool canDelete}) async {
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF171720),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (ctx) => SafeArea(child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -2394,7 +2394,7 @@ class _ChatPageState extends State<ChatPage> {
   }
   Future<void> _showMediaOptions() async {
     await showModalBottomSheet<void>(
-      context: context, backgroundColor: const Color(0xFF171720),
+      context: context, backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(leading: const Icon(Icons.image_outlined, color: accent), title: const Text('إرسال صورة'),
           onTap: () { Navigator.pop(ctx); _pickAndSendMedia(false); }),
@@ -2733,7 +2733,7 @@ class _ProfilePageState extends State<ProfilePage> {
     final bio = TextEditingController(text: current['bio']?.toString() ?? '');
     final formKey = GlobalKey<FormState>();
     final save = await showModalBottomSheet<bool>(
-      context: context, isScrollControlled: true, backgroundColor: const Color(0xFF171720),
+      context: context, isScrollControlled: true, backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => SafeArea(
         child: Padding(
           padding: EdgeInsets.fromLTRB(18, 18, 18, MediaQuery.of(ctx).viewInsets.bottom + 18),
@@ -3294,7 +3294,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 final confirm = await showDialog<bool>(
                   context: context,
                   builder: (ctx) => AlertDialog(
-                    backgroundColor: const Color(0xFF191922),
+                    backgroundColor: Theme.of(context).colorScheme.surface,
                     title: const Text('تسجيل الخروج؟'),
                     content: const Text('هل تريد تسجيل الخروج من حساب VEDORO؟'),
                     actions: [
@@ -3814,7 +3814,7 @@ class _CreatorAnalyticsPageState extends State<CreatorAnalyticsPage> {
             child: Text('انشر فيديوهاتك حتى تظهر إحصائياتها هنا.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white60)),
           ),
           ...posts.map((post) => Card(
-            color: const Color(0xFF171720),
+            color: Theme.of(context).colorScheme.surface,
             child: ListTile(
               title: Text((post['caption'] ?? 'فيديو بدون وصف').toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
               subtitle: Text('المشاهدات: ${post['view_count']}  •  المكتملة: ${post['completion_count']}'),
@@ -3835,7 +3835,7 @@ class _AnalyticsTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(color: const Color(0xFF171720), borderRadius: BorderRadius.circular(14)),
+    decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(14)),
     child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
       Icon(icon, color: accent),
       const SizedBox(height: 6),
@@ -3913,7 +3913,7 @@ class _AdminReviewPageState extends State<AdminReviewPage> {
           itemBuilder: (context, index) {
             final post = posts[index];
             return Card(
-              color: const Color(0xFF171720),
+              color: Theme.of(context).colorScheme.surface,
               margin: const EdgeInsets.only(bottom: 12),
               child: Padding(
                 padding: const EdgeInsets.all(14),
