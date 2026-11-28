@@ -3031,6 +3031,66 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Future<void> _chooseTheme(ThemeMode mode) async {
+    appThemeMode.value = mode;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('vedoro_theme', mode == ThemeMode.light ? 'light' : 'dark');
+  }
+
+  Future<void> _chooseLanguage(Locale locale) async {
+    appLocale.value = locale;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('vedoro_language', locale.languageCode);
+  }
+
+  void _showThemePicker() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const ListTile(title: Text('مظهر التطبيق', style: TextStyle(fontWeight: FontWeight.bold))),
+          RadioListTile<ThemeMode>(
+            value: ThemeMode.dark,
+            groupValue: appThemeMode.value,
+            title: const Text('الوضع الداكن'),
+            secondary: const Icon(Icons.dark_mode_outlined),
+            onChanged: (value) { if (value != null) { _chooseTheme(value); Navigator.pop(sheetContext); } },
+          ),
+          RadioListTile<ThemeMode>(
+            value: ThemeMode.light,
+            groupValue: appThemeMode.value,
+            title: const Text('الوضع النهاري'),
+            secondary: const Icon(Icons.light_mode_outlined),
+            onChanged: (value) { if (value != null) { _chooseTheme(value); Navigator.pop(sheetContext); } },
+          ),
+          const SizedBox(height: 12),
+        ]),
+      ),
+    );
+  }
+
+  void _showLanguagePicker() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(title: Text('لغة التطبيق', style: TextStyle(fontWeight: FontWeight.bold))),
+            ...supportedAppLanguages.entries.map((entry) => RadioListTile<Locale>(
+              value: entry.key,
+              groupValue: appLocale.value,
+              title: Text(entry.value),
+              onChanged: (value) { if (value != null) { _chooseLanguage(value); Navigator.pop(sheetContext); } },
+            )),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showMessage(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -3107,6 +3167,21 @@ class _SettingsPageState extends State<SettingsPage> {
                 if (mounted) _openInfo('لم يتم الإرسال', 'تعذر إرسال رابط تغيير كلمة المرور. حاول لاحقاً.');
               }
             },
+          ),
+          _sectionTitle('المظهر واللغة'),
+          _settingTile(
+            icon: Icons.palette_outlined,
+            title: 'الوضع الداكن والنهاري',
+            subtitle: appThemeMode.value == ThemeMode.dark ? 'الوضع الداكن مفعّل' : 'الوضع النهاري مفعّل',
+            trailing: Icon(appThemeMode.value == ThemeMode.dark ? Icons.dark_mode : Icons.light_mode, color: accent),
+            onTap: _showThemePicker,
+          ),
+          _settingTile(
+            icon: Icons.language_rounded,
+            title: 'لغة التطبيق',
+            subtitle: supportedAppLanguages[appLocale.value] ?? 'العربية',
+            trailing: const Icon(Icons.chevron_left_rounded, color: Colors.white38),
+            onTap: _showLanguagePicker,
           ),
           _sectionTitle('الخصوصية والتفاعل'),
           SwitchListTile(
