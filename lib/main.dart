@@ -672,6 +672,7 @@ class VideoFeedItem extends StatefulWidget {
 class _VideoFeedItemState extends State<VideoFeedItem> {
   VideoPlayerController? controller;
   VideoPlayerController? _audioController;
+  bool _syncingAudio = false;
   late bool liked;
   late bool following;
   bool followRequestSent = false;
@@ -706,6 +707,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
       ..initialize().then((_) async {
         if (!mounted) return;
         if (widget.video.audioUrl != null) await controller!.setVolume(0);
+        controller!.addListener(_syncAudioPosition);
         setState(() {});
         if (widget.active) { controller!.play(); _startViewTracking(); }
       }).catchError((_) {
@@ -719,6 +721,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
           if (!mounted) return;
           await _audioController!.setVolume(muted ? 0 : 1);
           await _audioController!.setPlaybackSpeed(playbackSpeed);
+          _audioController!.addListener(_syncAudioPosition);
           if (widget.active) await _audioController!.play();
         }).catchError((_) async {
           if (mounted) {
@@ -752,9 +755,25 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
   void dispose() {
     _viewTimer?.cancel();
     _saveViewProgress();
+    controller?.removeListener(_syncAudioPosition);
+    _audioController?.removeListener(_syncAudioPosition);
     controller?.dispose();
     _audioController?.dispose();
     super.dispose();
+  }
+
+  void _syncAudioPosition() {
+    final video = controller;
+    final audio = _audioController;
+    if (!widget.active || _syncingAudio || video?.value.isPlaying != true || audio?.value.isInitialized != true) return;
+    final audioDuration = audio!.value.duration.inMilliseconds;
+    if (audioDuration <= 0) return;
+    final targetMs = video!.value.position.inMilliseconds % audioDuration;
+    final drift = (audio.value.position.inMilliseconds - targetMs).abs();
+    if (drift > 500) {
+      _syncingAudio = true;
+      audio.seekTo(Duration(milliseconds: targetMs)).whenComplete(() => _syncingAudio = false);
+    }
   }
 
   Future<void> _toggleMute() async {
