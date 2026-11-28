@@ -184,7 +184,7 @@ class _MainScreenState extends State<MainScreen> {
         selectedIndex: tab,
         onDestinationSelected: openTab,
         destinations: [
-          const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: appText(context, 'home')),
+          const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: appTextForLanguage(appLocale.value.languageCode, 'home')),
           const NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: appText(context, 'explore')),
           NavigationDestination(
             icon: const NotificationBellIcon(),
@@ -3066,7 +3066,7 @@ class _SettingsPageState extends State<SettingsPage> {
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const ListTile(title: Text('مظهر التطبيق', style: TextStyle(fontWeight: FontWeight.bold))),
+          ListTile(title: Text(appTextForLanguage(appLocale.value.languageCode, 'theme'), style: const TextStyle(fontWeight: FontWeight.bold))),
           RadioListTile<ThemeMode>(
             value: ThemeMode.dark,
             groupValue: appThemeMode.value,
@@ -3119,9 +3119,9 @@ class _SettingsPageState extends State<SettingsPage> {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF191922),
+        backgroundColor: Theme.of(ctx).colorScheme.surface,
         title: Text(title),
-        content: Text(message, style: const TextStyle(color: Colors.white70, height: 1.5)),
+        content: Text(message, style: TextStyle(color: Theme.of(ctx).colorScheme.onSurface.withValues(alpha: .75), height: 1.5)),
         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً'))],
       ),
     );
@@ -3145,7 +3145,7 @@ class _SettingsPageState extends State<SettingsPage> {
       child: Icon(icon, color: iconColor ?? accent),
     ),
     title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-    subtitle: Text(subtitle, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+    subtitle: Text(subtitle, style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .58), fontSize: 11)),
     trailing: trailing ?? const Icon(Icons.chevron_left_rounded, color: Colors.white38),
     onTap: onTap,
   );
@@ -3154,9 +3154,9 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final user = Supabase.instance.client.auth.currentUser;
     return Scaffold(
-      backgroundColor: const Color(0xFF101017),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF101017),
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         title: Text(appText(context, 'settings'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
         centerTitle: true,
       ),
@@ -3208,12 +3208,12 @@ class _SettingsPageState extends State<SettingsPage> {
               decoration: BoxDecoration(color: accent.withValues(alpha: .13), borderRadius: BorderRadius.circular(14)),
               child: const Icon(Icons.lock_person_outlined, color: accent),
             ),
-            title: const Text('حساب خاص', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+            title: Text(appTextForLanguage(appLocale.value.languageCode, 'private_account'), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
             subtitle: Text(
               _loading ? 'جارٍ تحميل الإعداد...' : (_isPrivate
                 ? appText(context, 'private_on')
                 : appText(context, 'private_off')),
-              style: const TextStyle(color: Colors.white54, fontSize: 11),
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .58), fontSize: 11),
             ),
             value: _isPrivate,
             onChanged: _loading || _saving ? null : _setPrivate,
