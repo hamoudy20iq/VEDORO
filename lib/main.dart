@@ -619,7 +619,17 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
       final videos = snapshot.data ?? [];
       if (videos.isEmpty) {
         return Column(children: [
-          _feedModeTabs(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 7, 12, 0),
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              _feedModeTabs(),
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BoshnawPage())),
+                icon: const Icon(Icons.camera_alt_rounded, size: 18),
+                label: const Text('BOS HNAW'),
+              ),
+            ]),
+          ),
           const Spacer(),
           Padding(
             padding: const EdgeInsets.all(28),
@@ -713,6 +723,12 @@ class _BoshnawPageState extends State<BoshnawPage> {
       final profiles = await client.from('profiles').select('id,username').inFilter('id', ids);
       final byId = {for (final p in profiles) p['id'].toString(): p};
       for (final row in result) { row['profile'] = byId[row['user_id'].toString()]; }
+    }
+    for (final row in result) {
+      try {
+        row['image_url'] = await client.storage.from('vedoro-boshnaw')
+          .createSignedUrl(row['media_path'].toString(), 3600);
+      } catch (_) { row['image_url'] = ''; }
     }
     return result;
   }
@@ -818,9 +834,9 @@ class _BoshnawPageState extends State<BoshnawPage> {
                     }) : null,
                   ),
                   GestureDetector(
-                    onTap: () => showDialog(context: context, builder: (_) => Dialog(child: InteractiveViewer(child: Image.network(_url(row['media_path'].toString()))))),
+                    onTap: () => showDialog(context: context, builder: (_) => Dialog(child: InteractiveViewer(child: Image.network(row['image_url'].toString())))),
                     child: AspectRatio(aspectRatio: 4 / 5, child: Stack(fit: StackFit.expand, children: [
-                      Image.network(_url(row['media_path'].toString()), fit: BoxFit.cover,
+                      Image.network(row['image_url'].toString(), fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined))),
                       if (overlay.isNotEmpty) Positioned(left: 16, right: 16, bottom: 26,
                         child: Text(overlay, textAlign: TextAlign.center,
