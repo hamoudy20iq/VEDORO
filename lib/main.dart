@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
@@ -7,8 +8,28 @@ import 'package:video_player/video_player.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'auth_gate.dart';
 
+final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier(ThemeMode.dark);
+final ValueNotifier<Locale> appLocale = ValueNotifier(const Locale('ar'));
+
+const supportedAppLanguages = <Locale, String>{
+  Locale('ar'): 'العربية',
+  Locale('en'): 'English',
+  Locale('ku'): 'کوردی',
+  Locale('tr'): 'Türkçe',
+  Locale('fr'): 'Français',
+  Locale('es'): 'Español',
+};
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final preferences = await SharedPreferences.getInstance();
+  final savedTheme = preferences.getString('vedoro_theme') ?? 'dark';
+  appThemeMode.value = savedTheme == 'light' ? ThemeMode.light : ThemeMode.dark;
+  final savedLanguage = preferences.getString('vedoro_language') ?? 'ar';
+  appLocale.value = supportedAppLanguages.keys.firstWhere(
+    (locale) => locale.languageCode == savedLanguage,
+    orElse: () => const Locale('ar'),
+  );
   await Supabase.initialize(
     url: 'https://ybgclxavkdakegfpxgqh.supabase.co',
     publishableKey: 'sb_publishable_7zS8HOMf7qQaT0U_MYvcfw_IKA-lQIb',
@@ -23,16 +44,31 @@ class VedoroApp extends StatelessWidget {
   const VedoroApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false,
-    title: 'VEDORO',
-    theme: ThemeData(
-      brightness: Brightness.dark,
-      scaffoldBackgroundColor: background,
-      colorScheme: ColorScheme.fromSeed(seedColor: accent, brightness: Brightness.dark),
-      useMaterial3: true,
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+    valueListenable: appThemeMode,
+    builder: (context, mode, _) => ValueListenableBuilder<Locale>(
+      valueListenable: appLocale,
+      builder: (context, locale, __) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'VEDORO',
+        locale: locale,
+        supportedLocales: supportedAppLanguages.keys.toList(),
+        themeMode: mode,
+        theme: ThemeData(
+          brightness: Brightness.light,
+          scaffoldBackgroundColor: const Color(0xFFF6F5FA),
+          colorScheme: ColorScheme.fromSeed(seedColor: accent, brightness: Brightness.light),
+          useMaterial3: true,
+        ),
+        darkTheme: ThemeData(
+          brightness: Brightness.dark,
+          scaffoldBackgroundColor: background,
+          colorScheme: ColorScheme.fromSeed(seedColor: accent, brightness: Brightness.dark),
+          useMaterial3: true,
+        ),
+        home: const AuthGate(),
+      ),
     ),
-    home: const AuthGate(),
   );
 }
 
