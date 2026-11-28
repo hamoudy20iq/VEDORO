@@ -2787,7 +2787,11 @@ class _ProfilePageState extends State<ProfilePage> {
         child: Padding(
           padding: EdgeInsets.fromLTRB(18, 18, 18, MediaQuery.of(ctx).viewInsets.bottom + 18),
           child: Form(key: formKey, child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('تعديل الملف الشخصي', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Icon(Icons.edit_rounded, color: accent, size: 17),
+              const SizedBox(width: 6),
+              const Text('تعديل الملف الشخصي', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+            ]),
             const SizedBox(height: 14),
             TextFormField(controller: username, decoration: const InputDecoration(labelText: 'اسم المستخدم'), validator: (v) => (v == null || v.trim().length < 3) ? 'اكتب 3 أحرف على الأقل' : null),
             TextFormField(controller: displayName, decoration: const InputDecoration(labelText: 'الاسم الظاهر'), validator: (v) => (v == null || v.trim().isEmpty) ? 'الاسم مطلوب' : null),
@@ -2994,7 +2998,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
               const SizedBox(height: 5),
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                _profileAction(Icons.edit_outlined, 'تعديل الحساب', _editing ? () {} : () => _editProfile(p)),
+                _profileAction(Icons.edit_rounded, 'تعديل الملف', _editing ? () {} : () => _editProfile(p)),
                 _profileAction(Icons.insights_outlined, 'الإحصائيات', () =>
                   Navigator.push(context, MaterialPageRoute(builder: (_) => const CreatorAnalyticsPage()))),
                 _profileAction(Icons.block_rounded, 'المحظورون', () =>
