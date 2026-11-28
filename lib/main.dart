@@ -3161,6 +3161,54 @@ class _MessagesPageState extends State<MessagesPage> {
   ]));
 }
 
+
+class ChatAudioMessage extends StatefulWidget {
+  const ChatAudioMessage({super.key, required this.url});
+  final String url;
+  @override
+  State<ChatAudioMessage> createState() => _ChatAudioMessageState();
+}
+
+class _ChatAudioMessageState extends State<ChatAudioMessage> {
+  late final AudioPlayer _player;
+  bool _playing = false;
+  @override
+  void initState() {
+    super.initState();
+    _player = AudioPlayer();
+    _player.playerStateStream.listen((state) {
+      if (mounted) setState(() => _playing = state.playing);
+    });
+    _player.setUrl(widget.url);
+  }
+  @override
+  void dispose() { _player.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+    IconButton(
+      visualDensity: VisualDensity.compact,
+      onPressed: () async {
+        if (_playing) { await _player.pause(); }
+        else {
+          if (_player.processingState == ProcessingState.completed) await _player.seek(Duration.zero);
+          await _player.play();
+        }
+      },
+      icon: Icon(_playing ? Icons.pause_circle_filled : Icons.play_circle_fill, color: accent, size: 34),
+    ),
+    const Icon(Icons.graphic_eq_rounded, color: accent, size: 27),
+    const SizedBox(width: 6),
+    StreamBuilder<Duration>(
+      stream: _player.positionStream,
+      builder: (context, snap) {
+        final position = snap.data ?? Duration.zero;
+        return Text('${position.inMinutes.toString().padLeft(2,'0')}:${(position.inSeconds % 60).toString().padLeft(2,'0')}',
+          style: const TextStyle(fontSize: 11, color: Colors.white70));
+      },
+    ),
+  ]);
+}
+
 class ChatPage extends StatefulWidget {
   const ChatPage({super.key, required this.conversationId, required this.title});
   final String conversationId;
@@ -3170,6 +3218,9 @@ class ChatPage extends StatefulWidget {
 }
 class _ChatPageState extends State<ChatPage> {
   final _input = TextEditingController();
+  final AudioRecorder _voiceRecorder = AudioRecorder();
+  bool _recordingVoice = false;
+  String? _voicePath;
   late Future<List<Map<String, dynamic>>> _messages;
   bool _sending = false;
   bool _otherTyping = false;
@@ -3210,6 +3261,7 @@ class _ChatPageState extends State<ChatPage> {
     _typingExpiry?.cancel();
     _publishTyping(false);
     _input.dispose();
+    _voiceRecorder.dispose();
     if (_channel != null) Supabase.instance.client.removeChannel(_channel!);
     super.dispose();
   }
@@ -3306,6 +3358,32 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted && active != _otherTyping) setState(() => _otherTyping = active);
     } catch (_) {}
   }
+  Future<void> _editMessage(Map<String, dynamic> message) async {
+    final controller = TextEditingController(text: message['body']?.toString() ?? '');
+    final updated = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تعديل الرسالة'),
+        content: TextField(controller: controller, autofocus: true, maxLength: 5000, maxLines: 4,
+          decoration: const InputDecoration(hintText: 'اكتب النص الجديد')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (updated == null || updated.isEmpty || updated == message['body'] || !mounted) return;
+    try {
+      await Supabase.instance.client.from('messages').update({
+        'body': updated, 'edited_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('id', message['id'].toString());
+      if (mounted) setState(() => _messages = _load());
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تعديل الرسالة: $e')));
+    }
+  }
+
   Future<void> _deleteMessage(String messageId) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -3356,7 +3434,7 @@ class _ChatPageState extends State<ChatPage> {
       );
     }
   }
-  Future<void> _showReactions(String messageId, {required bool canDelete}) async {
+  Future<void> _showReactions(String messageId, {required bool canDelete, Map<String, dynamic>? message}) async {
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: Theme.of(context).colorScheme.surface,
@@ -3389,6 +3467,11 @@ class _ChatPageState extends State<ChatPage> {
               });
             },
           ),
+          if (canDelete && message != null && (message['message_type'] ?? 'text') == 'text') ListTile(
+            leading: const Icon(Icons.edit_outlined, color: accent),
+            title: const Text('تعديل الرسالة'),
+            onTap: () { Navigator.pop(ctx); _editMessage(message); },
+          ),
           if (canDelete) ListTile(
             leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
             title: const Text('حذف الرسالة'),
@@ -3398,6 +3481,57 @@ class _ChatPageState extends State<ChatPage> {
       )),
     );
   }
+  Future<void> _toggleVoiceRecording() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null || _sending) return;
+    if (!_recordingVoice) {
+      try {
+        if (!await _voiceRecorder.hasPermission()) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اسمح باستخدام المايكروفون أولاً')));
+          return;
+        }
+        _voicePath = '${Directory.systemTemp.path}/vedoro_chat_${DateTime.now().microsecondsSinceEpoch}.m4a';
+        await _voiceRecorder.start(
+          const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100),
+          path: _voicePath!,
+        );
+        if (mounted) setState(() => _recordingVoice = true);
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر بدء التسجيل: $e')));
+      }
+      return;
+    }
+    try {
+      final stoppedPath = await _voiceRecorder.stop();
+      if (mounted) setState(() => _recordingVoice = false);
+      if (stoppedPath == null) return;
+      final file = File(stoppedPath);
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty || bytes.length > 15 * 1024 * 1024) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('التسجيل فارغ أو أكبر من 15 ميغابايت')));
+        return;
+      }
+      setState(() => _sending = true);
+      final path = '${widget.conversationId}/${user.id}/${DateTime.now().microsecondsSinceEpoch}.m4a';
+      await Supabase.instance.client.storage.from('vedoro-chat-media').uploadBinary(
+        path, bytes, fileOptions: const FileOptions(contentType: 'audio/mp4', upsert: false),
+      );
+      await Supabase.instance.client.from('messages').insert({
+        'conversation_id': widget.conversationId,
+        'sender_id': user.id,
+        'body': '🎤 رسالة صوتية',
+        'message_type': 'audio',
+        'media_path': path,
+        'media_mime': 'audio/mp4',
+      });
+      if (mounted) setState(() => _messages = _load());
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر إرسال التسجيل: $e')));
+    } finally {
+      if (mounted) setState(() { _sending = false; _recordingVoice = false; });
+    }
+  }
+
   Future<void> _pickAndSendMedia(bool video) async {
     final user = Supabase.instance.client.auth.currentUser;
     if (user == null || _sending) return;
@@ -3532,7 +3666,7 @@ class _ChatPageState extends State<ChatPage> {
                     crossAxisAlignment: CrossAxisAlignment.end, children: [
                     if (!mine) ...[VedoroAvatar(path: profile?['avatar_path']?.toString(), radius: 15), const SizedBox(width: 7)],
                     Flexible(child: GestureDetector(
-                      onLongPress: () => _showReactions(rows[i]['id'].toString(), canDelete: mine),
+                      onLongPress: () => _showReactions(rows[i]['id'].toString(), canDelete: mine, message: rows[i]),
                       child: Container(padding: const EdgeInsets.all(12), constraints: const BoxConstraints(maxWidth: 280),
                       decoration: BoxDecoration(color: mine ? accent.withValues(alpha: .35) : Colors.white12, borderRadius: BorderRadius.circular(16)),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -3569,8 +3703,12 @@ class _ChatPageState extends State<ChatPage> {
                               ]),
                             ),
                           ),
+                        if (rows[i]['message_type'] == 'audio' && rows[i]['media_url'] != null)
+                          ChatAudioMessage(url: rows[i]['media_url'].toString()),
                         if ((rows[i]['message_type'] ?? 'text') == 'text')
                           Text(rows[i]['body'].toString()),
+                        if (rows[i]['edited_at'] != null)
+                          const Padding(padding: EdgeInsets.only(top: 3), child: Text('تم التعديل', style: TextStyle(fontSize: 9, color: Colors.white54))),
                         if (mine) Padding(
                           padding: const EdgeInsets.only(top: 5),
                           child: Text(
@@ -3616,7 +3754,9 @@ class _ChatPageState extends State<ChatPage> {
         )),
         SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 12), child: Row(children: [
           IconButton(onPressed: _sending ? null : _showMediaOptions, icon: const Icon(Icons.add_circle_outline, color: accent)),
+          IconButton(onPressed: _sending ? null : _toggleVoiceRecording, icon: Icon(_recordingVoice ? Icons.stop_circle_rounded : Icons.mic_none_rounded, color: _recordingVoice ? Colors.redAccent : accent), tooltip: _recordingVoice ? 'إيقاف وإرسال التسجيل' : 'تسجيل رسالة صوتية'),
           Expanded(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (_recordingVoice) const Align(alignment: Alignment.centerRight, child: Padding(padding: EdgeInsets.only(bottom: 4), child: Text('يسجل الآن... اضغط إيقاف لإرسال الصوت', style: TextStyle(color: Colors.redAccent, fontSize: 11))),
             if (_otherTyping) const Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.only(left: 12, bottom: 4), child: Text('يكتب الآن...', style: TextStyle(color: accent, fontSize: 11)))),
             if (_replyTo != null) Container(
               margin: const EdgeInsets.only(bottom: 6), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
