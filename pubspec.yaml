@@ -17,6 +17,8 @@ dependencies:
   video_player: ^2.10.0
   image_picker: ^1.2.4
   supabase_flutter: ^2.18.3
+  record: ^7.2.0
+  just_audio: ^0.10.6
   shared_preferences: ^2.5.4
 
 dev_dependencies:
