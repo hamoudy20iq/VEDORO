@@ -669,13 +669,171 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
               onVideoUploaded: () { if (mounted) setState(() => _videos = _loadVideos()); },
             )),
           ),
-          SafeArea(child: Align(
-            alignment: Alignment.topCenter,
-            child: Padding(padding: const EdgeInsets.only(top: 7), child: _feedModeTabs()),
+          SafeArea(child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 7, 12, 0),
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              _feedModeTabs(),
+              FilledButton.tonalIcon(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BoshnawPage())),
+                icon: const Icon(Icons.camera_alt_rounded, size: 18),
+                label: const Text('BOS HNAW'),
+                style: FilledButton.styleFrom(backgroundColor: accent.withValues(alpha: .22), foregroundColor: Colors.white),
+              ),
+            ]),
           )),
         ]),
       );
     },
+  );
+}
+
+
+class BoshnawPage extends StatefulWidget {
+  const BoshnawPage({super.key});
+  @override
+  State<BoshnawPage> createState() => _BoshnawPageState();
+}
+
+class _BoshnawPageState extends State<BoshnawPage> {
+  Future<List<Map<String, dynamic>>>? _photos;
+  bool _busy = false;
+
+  @override
+  void initState() { super.initState(); _photos = _loadPhotos(); }
+
+  Future<List<Map<String, dynamic>>> _loadPhotos() async {
+    final client = Supabase.instance.client;
+    final rows = await client.from('boshnaw_photos')
+      .select('id,user_id,media_path,overlay_text,created_at,expires_at')
+      .gt('expires_at', DateTime.now().toUtc().toIso8601String())
+      .order('created_at', ascending: false).limit(100);
+    final result = List<Map<String, dynamic>>.from(rows);
+    final ids = result.map((e) => e['user_id'].toString()).toSet().toList();
+    if (ids.isNotEmpty) {
+      final profiles = await client.from('profiles').select('id,username').inFilter('id', ids);
+      final byId = {for (final p in profiles) p['id'].toString(): p};
+      for (final row in result) { row['profile'] = byId[row['user_id'].toString()]; }
+    }
+    return result;
+  }
+
+  Future<void> _capture(CameraDevice camera) async {
+    if (_busy) return;
+    try {
+      final photo = await ImagePicker().pickImage(source: ImageSource.camera,
+        preferredCameraDevice: camera, imageQuality: 88, maxWidth: 1800);
+      if (photo == null || !mounted) return;
+      final editor = TextEditingController();
+      final overlay = await showDialog<String>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text('اكتب على صورة BOS HNAW'),
+        content: TextField(controller: editor, maxLength: 100, maxLines: 3,
+          decoration: const InputDecoration(hintText: 'كتابة على الصورة (اختياري)', border: OutlineInputBorder())),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, editor.text.trim()), child: const Text('متابعة')),
+        ],
+      ));
+      editor.dispose();
+      if (overlay == null || !mounted) return;
+      setState(() => _busy = true);
+      final client = Supabase.instance.client;
+      final user = client.auth.currentUser;
+      if (user == null) throw Exception('سجّل الدخول أولاً');
+      final ext = photo.path.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+      final path = user.id + '/' + DateTime.now().microsecondsSinceEpoch.toString() + '.' + ext;
+      final storage = client.storage.from('vedoro-boshnaw');
+      await storage.upload(path, File(photo.path),
+        fileOptions: FileOptions(contentType: ext == 'png' ? 'image/png' : 'image/jpeg', upsert: false));
+      try {
+        await client.from('boshnaw_photos').insert({
+          'user_id': user.id, 'media_path': path, 'overlay_text': overlay,
+          'expires_at': DateTime.now().toUtc().add(const Duration(hours: 24)).toIso8601String(),
+        });
+      } catch (_) {
+        try { await storage.remove([path]); } catch (_) {}
+        rethrow;
+      }
+      if (!mounted) return;
+      setState(() => _photos = _loadPhotos());
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نشر صورة BOS HNAW لمدة 24 ساعة 💜')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر نشر الصورة: ' + e.toString())));
+    } finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  String _url(String path) => Supabase.instance.client.storage.from('vedoro-boshnaw').getPublicUrl(path);
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('BOS HNAW 📸')),
+    body: Column(children: [
+      Container(
+        width: double.infinity, margin: const EdgeInsets.all(14), padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF6D3BD1), Color(0xFF292044)]), borderRadius: BorderRadius.circular(18)),
+        child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('لحظتك هسه…', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+          SizedBox(height: 4),
+          Text('صوّر، اكتب عليها، وانشرها — تختفي بعد 24 ساعة', style: TextStyle(color: Colors.white70, fontSize: 12)),
+        ]),
+      ),
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Row(children: [
+        Expanded(child: FilledButton.icon(onPressed: _busy ? null : () => _capture(CameraDevice.front),
+          icon: const Icon(Icons.camera_front_rounded), label: const Text('الكاميرا الأمامية'))),
+        const SizedBox(width: 10),
+        Expanded(child: FilledButton.tonalIcon(onPressed: _busy ? null : () => _capture(CameraDevice.rear),
+          icon: const Icon(Icons.camera_rear_rounded), label: const Text('الكاميرا الخلفية'))),
+      ])),
+      if (_busy) const LinearProgressIndicator(color: accent),
+      const SizedBox(height: 10),
+      Expanded(child: FutureBuilder<List<Map<String, dynamic>>>(
+        future: _photos,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: accent));
+          if (snapshot.hasError) return Center(child: Text('تعذر تحميل الصور: ' + snapshot.error.toString()));
+          final rows = snapshot.data ?? [];
+          if (rows.isEmpty) return const Center(child: Text('ماكو صور فورية منشورة حالياً 📸'));
+          return RefreshIndicator(
+            color: accent,
+            onRefresh: () async { final next = _loadPhotos(); setState(() => _photos = next); await next; },
+            child: ListView.builder(padding: const EdgeInsets.all(12), itemCount: rows.length,
+              itemBuilder: (context, index) {
+                final row = rows[index];
+                final profile = row['profile'] as Map<String, dynamic>?;
+                final username = profile?['username']?.toString() ?? 'user';
+                final overlay = row['overlay_text']?.toString() ?? '';
+                final own = row['user_id'] == Supabase.instance.client.auth.currentUser?.id;
+                return Card(clipBehavior: Clip.antiAlias, margin: const EdgeInsets.only(bottom: 16), child: Column(children: [
+                  ListTile(
+                    leading: CircleAvatar(child: Text(username.isEmpty ? 'V' : username[0].toUpperCase())),
+                    title: Text('@' + username),
+                    subtitle: const Text('صورة فورية • تختفي بعد 24 ساعة'),
+                    trailing: own ? IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async {
+                      try {
+                        await Supabase.instance.client.from('boshnaw_photos').delete().eq('id', row['id']);
+                        await Supabase.instance.client.storage.from('vedoro-boshnaw').remove([row['media_path'].toString()]);
+                        if (mounted) setState(() => _photos = _loadPhotos());
+                      } catch (e) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر الحذف: ' + e.toString())));
+                      }
+                    }) : null,
+                  ),
+                  GestureDetector(
+                    onTap: () => showDialog(context: context, builder: (_) => Dialog(child: InteractiveViewer(child: Image.network(_url(row['media_path'].toString()))))),
+                    child: AspectRatio(aspectRatio: 4 / 5, child: Stack(fit: StackFit.expand, children: [
+                      Image.network(_url(row['media_path'].toString()), fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined))),
+                      if (overlay.isNotEmpty) Positioned(left: 16, right: 16, bottom: 26,
+                        child: Text(overlay, textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900,
+                            shadows: [Shadow(color: Colors.black, blurRadius: 8)]))),
+                    ])),
+                  ),
+                ]));
+              }),
+          );
+        },
+      )),
+    ]),
   );
 }
 
