@@ -2885,7 +2885,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   },
                 ),
               )),
-              icon: const Icon(Icons.settings_outlined),
+              icon: const Icon(Icons.menu_rounded),
             ),
             IconButton(
               tooltip: 'تحديث الصفحة',
@@ -2989,9 +2989,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   Navigator.push(context, MaterialPageRoute(builder: (_) => const CreatorAnalyticsPage()))),
                 _profileAction(Icons.block_rounded, 'المحظورون', () =>
                   Navigator.push(context, MaterialPageRoute(builder: (_) => const BlockedAccountsPage()))),
-                _profileAction(Icons.logout_rounded, 'خروج', () async {
-                  await Supabase.instance.client.auth.signOut();
-                }),
+
               ]),
             ]);
           },
