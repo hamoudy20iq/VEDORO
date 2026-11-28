@@ -2825,16 +2825,26 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<Map<String, int>> _loadStats() async {
     final client = Supabase.instance.client;
     final user = client.auth.currentUser;
-    if (user == null) return {'videos': 0, 'followers': 0, 'following': 0};
+    if (user == null) return {'videos': 0, 'followers': 0, 'following': 0, 'likes': 0};
     final results = await Future.wait([
       client.from('posts').select('id').eq('author_id', user.id).eq('moderation_status', 'approved'),
       client.from('follows').select('follower_id').eq('followed_id', user.id),
       client.from('follows').select('followed_id').eq('follower_id', user.id),
     ]);
+    final posts = results[0] as List;
+    var totalLikes = 0;
+    if (posts.isNotEmpty) {
+      final postIds = posts.map((post) => post['id'].toString()).toList();
+      final likeRows = await client.from('post_likes')
+          .select('post_id')
+          .inFilter('post_id', postIds);
+      totalLikes = likeRows.length;
+    }
     return {
-      'videos': (results[0] as List).length,
+      'videos': posts.length,
       'followers': (results[1] as List).length,
       'following': (results[2] as List).length,
+      'likes': totalLikes,
     };
   }
 
@@ -2997,13 +3007,14 @@ class _ProfilePageState extends State<ProfilePage> {
         FutureBuilder<Map<String, int>>(
           future: _stats,
           builder: (context, snapshot) {
-            final stats = snapshot.data ?? {'videos': 0, 'followers': 0, 'following': 0};
+            final stats = snapshot.data ?? {'videos': 0, 'followers': 0, 'following': 0, 'likes': 0};
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 7),
               child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                 _ProfileStat(value: '${stats['videos']}', label: 'فيديو'),
                 _ProfileStat(value: '${stats['followers']}', label: 'متابعون'),
                 _ProfileStat(value: '${stats['following']}', label: 'يتابع'),
+                _ProfileStat(value: '${stats['likes'] ?? 0}', label: 'إعجابات'),
               ]),
             );
           },
