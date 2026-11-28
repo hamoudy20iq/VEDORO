@@ -1315,7 +1315,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
               builder: (context, value, _) {
                 final totalMs = value.duration.inMilliseconds;
                 final maxSeconds = totalMs > 0 ? totalMs / 1000 : 1.0;
-                final currentSeconds = (value.position.inMilliseconds / 1000).clamp(0.0, maxSeconds);
+                final currentSeconds = (value.position.inMilliseconds / 1000).clamp(0.0, maxSeconds).toDouble();
                 return Container(
                   padding: const EdgeInsets.fromLTRB(9, 5, 9, 3),
                   decoration: BoxDecoration(
@@ -1341,8 +1341,8 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
                       ),
                     ),
                     Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                      Text(_formatVideoTime(value.position), style: const TextStyle(color: Colors.white, fontSize: 10, fontFeatures: [FontFeature.tabularFigures()])),
-                      Text(_formatVideoTime(value.duration), style: const TextStyle(color: Colors.white70, fontSize: 10, fontFeatures: [FontFeature.tabularFigures()])),
+                      Text(_formatVideoTime(value.position), style: const TextStyle(color: Colors.white, fontSize: 10)),
+                      Text(_formatVideoTime(value.duration), style: const TextStyle(color: Colors.white70, fontSize: 10)),
                     ]),
                   ]),
                 );
