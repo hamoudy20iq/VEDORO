@@ -3221,7 +3221,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Future<List<Map<String, dynamic>>> _loadHighlights() async {
     final rows = await Supabase.instance.client.from('story_highlights')
-      .select('id, title, position, story_highlight_items(id)')
+      .select('id, title, position, story_highlight_items(id, stories(media_path, media_type))')
       .eq('user_id', Supabase.instance.client.auth.currentUser!.id)
       .order('position').order('created_at');
     return List<Map<String, dynamic>>.from(rows);
@@ -3828,31 +3828,44 @@ class _ProfilePageState extends State<ProfilePage> {
                             const Text('جديد', style: TextStyle(fontSize: 11)),
                           ])),
                         ),
-                        ...highlights.map((highlight) => GestureDetector(
-                          onTap: () => _openStoryHighlight(highlight),
-                          onLongPress: () => showModalBottomSheet(
-                            context: context,
-                            builder: (ctx) => SafeArea(child: ListTile(
-                              leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
-                              title: const Text('حذف المجموعة المميزة'),
-                              onTap: () { Navigator.pop(ctx); _deleteStoryHighlight(highlight['id'].toString()); },
-                            )),
-                          ),
-                          child: SizedBox(width: 76, child: Column(children: [
-                            Container(
-                              width: 64, height: 64,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(color: accent, width: 2),
-                                gradient: LinearGradient(colors: [accent.withValues(alpha: .65), const Color(0xFF211A36)]),
-                              ),
-                              child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 27),
+                        ...highlights.map((highlight) {
+                          final items = (highlight['story_highlight_items'] as List?) ?? [];
+                          final firstStory = items.isEmpty ? null : items.first['stories'];
+                          final coverPath = firstStory is Map ? firstStory['media_path']?.toString() : null;
+                          return GestureDetector(
+                            onTap: () => _openStoryHighlight(highlight),
+                            onLongPress: () => showModalBottomSheet(
+                              context: context,
+                              builder: (ctx) => SafeArea(child: ListTile(
+                                leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                                title: const Text('حذف المجموعة المميزة'),
+                                onTap: () { Navigator.pop(ctx); _deleteStoryHighlight(highlight['id'].toString()); },
+                              )),
                             ),
-                            const SizedBox(height: 5),
-                            Text(highlight['title'].toString(), maxLines: 1,
-                              overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10)),
-                          ])),
-                        )),
+                            child: SizedBox(width: 76, child: Column(children: [
+                              Container(
+                                width: 64, height: 64,
+                                clipBehavior: Clip.antiAlias,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: accent, width: 2),
+                                  gradient: LinearGradient(colors: [accent.withValues(alpha: .65), const Color(0xFF211A36)]),
+                                ),
+                                child: coverPath == null
+                                  ? const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 27)
+                                  : FutureBuilder<String>(
+                                      future: Supabase.instance.client.storage.from('vedoro-stories').createSignedUrl(coverPath, 3600),
+                                      builder: (context, imageSnapshot) => imageSnapshot.hasData
+                                        ? Image.network(imageSnapshot.data!, fit: BoxFit.cover)
+                                        : const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 27),
+                                    ),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(highlight['title'].toString(), maxLines: 1,
+                                overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10)),
+                            ])),
+                          );
+                        }),
                       ],
                     ),
                   );
