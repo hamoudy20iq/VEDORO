@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'main.dart' show MainScreen;
+import 'main.dart' show MainScreen, appLocale;
 import 'app_localizations.dart';
 
 const _accent = Color(0xFF9B6DFF);
@@ -188,7 +188,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     const Text('مجتمعك. فيديوهاتك. لحظاتك.', textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.white60, fontSize: 15)),
                     const SizedBox(height: 38),
-                    Text(_isSignup ? appText(context, 'signup') : appText(context, 'login'), textAlign: TextAlign.right,
+                    Text(_isSignup ? appTextForLanguage(appLocale.value.languageCode, 'signup') : appText(context, 'login'), textAlign: TextAlign.right,
                       style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 20),
                     if (_isSignup) ...[
