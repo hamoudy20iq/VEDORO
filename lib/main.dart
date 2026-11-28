@@ -3895,7 +3895,7 @@ class _AdminGemTopupsPageState extends State<AdminGemTopupsPage> {
       future:_requests,
       builder:(context,snapshot){
         if(snapshot.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
-        if(snapshot.hasError)return Center(child:Text('تعذر تحميل الطلبات: \${snapshot.error}'));
+        if(snapshot.hasError)return Center(child:Text('تعذر تحميل الطلبات: ${snapshot.error}'));
         final rows=snapshot.data??[];
         if(rows.isEmpty)return const Center(child:Text('لا توجد طلبات شحن معلّقة'));
         return ListView.builder(
@@ -3909,12 +3909,12 @@ class _AdminGemTopupsPageState extends State<AdminGemTopupsPage> {
             return Card(child:Padding(
               padding:const EdgeInsets.all(12),
               child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text('\${item['gems_requested']} 💎 • \${item['amount_minor']} \${item['currency']}',
+                Text('${item['gems_requested']} 💎 • ${item['amount_minor']} ${item['currency']}',
                   style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17)),
                 const SizedBox(height:5),
                 Text('الطريقة: $provider'),
-                Text('معرّف المستخدم: \${item['user_id']}'),
-                if(item['provider_reference']!=null)Text('مرجع الدفع: \${item['provider_reference']}'),
+                Text('معرّف المستخدم: ${item['user_id']}'),
+                if(item['provider_reference']!=null)Text('مرجع الدفع: ${item['provider_reference']}'),
                 const SizedBox(height:10),
                 Row(children:[
                   Expanded(child:FilledButton(
