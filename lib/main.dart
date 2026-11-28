@@ -7,17 +7,19 @@ import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'auth_gate.dart';
+import 'app_localizations.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier(ThemeMode.dark);
 final ValueNotifier<Locale> appLocale = ValueNotifier(const Locale('ar'));
 
 const supportedAppLanguages = <Locale, String>{
-  Locale('ar'): 'العربية',
-  Locale('en'): 'English',
-  Locale('ku'): 'کوردی',
-  Locale('tr'): 'Türkçe',
-  Locale('fr'): 'Français',
-  Locale('es'): 'Español',
+  Locale('ar'): appText(context, 'language_ar'),
+  Locale('en'): appText(context, 'language_en'),
+  Locale('ku'): appText(context, 'language_ku'),
+  Locale('tr'): appText(context, 'language_tr'),
+  Locale('fr'): appText(context, 'language_fr'),
+  Locale('es'): appText(context, 'language_es'),
 };
 
 Future<void> main() async {
@@ -53,6 +55,21 @@ class VedoroApp extends StatelessWidget {
         title: 'VEDORO',
         locale: locale,
         supportedLocales: supportedAppLanguages.keys.toList(),
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        localeResolutionCallback: (locale, supported) {
+          if (locale?.languageCode == 'ku') return const Locale('en');
+          return supported.firstWhere((item) => item.languageCode == locale?.languageCode,
+            orElse: () => const Locale('ar'));
+        },
+        builder: (context, child) => Directionality(
+          textDirection: appLocale.value.languageCode == 'ar' || appLocale.value.languageCode == 'ku'
+              ? TextDirection.rtl : TextDirection.ltr,
+          child: child ?? const SizedBox.shrink(),
+        ),
         themeMode: mode,
         theme: ThemeData(
           brightness: Brightness.light,
@@ -167,16 +184,16 @@ class _MainScreenState extends State<MainScreen> {
         selectedIndex: tab,
         onDestinationSelected: openTab,
         destinations: [
-          const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'الرئيسية'),
-          const NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: 'اكتشف'),
+          const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: appText(context, 'home')),
+          const NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: appText(context, 'explore')),
           NavigationDestination(
             icon: const NotificationBellIcon(),
             selectedIcon: const NotificationBellIcon(selected: true),
-            label: 'الإشعارات',
+            label: appText(context, 'notifications'),
           ),
-          const NavigationDestination(icon: Icon(Icons.add_box_outlined), selectedIcon: Icon(Icons.add_box), label: 'نشر'),
-          const NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: 'الرسائل'),
-          const NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'حسابي'),
+          const NavigationDestination(icon: Icon(Icons.add_box_outlined), selectedIcon: Icon(Icons.add_box), label: appText(context, 'create')),
+          const NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: appText(context, 'messages')),
+          const NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: appText(context, 'profile')),
         ],
       ),
     );
@@ -3053,14 +3070,14 @@ class _SettingsPageState extends State<SettingsPage> {
           RadioListTile<ThemeMode>(
             value: ThemeMode.dark,
             groupValue: appThemeMode.value,
-            title: const Text('الوضع الداكن'),
+            title: Text(appText(context, 'dark')),
             secondary: const Icon(Icons.dark_mode_outlined),
             onChanged: (value) { if (value != null) { _chooseTheme(value); Navigator.pop(sheetContext); } },
           ),
           RadioListTile<ThemeMode>(
             value: ThemeMode.light,
             groupValue: appThemeMode.value,
-            title: const Text('الوضع النهاري'),
+            title: Text(appText(context, 'light')),
             secondary: const Icon(Icons.light_mode_outlined),
             onChanged: (value) { if (value != null) { _chooseTheme(value); Navigator.pop(sheetContext); } },
           ),
@@ -3140,20 +3157,20 @@ class _SettingsPageState extends State<SettingsPage> {
       backgroundColor: const Color(0xFF101017),
       appBar: AppBar(
         backgroundColor: const Color(0xFF101017),
-        title: const Text('الإعدادات والخصوصية', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        title: Text(appText(context, 'settings'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
         centerTitle: true,
       ),
       body: ListView(
         children: [
-          _sectionTitle('الحساب'),
+          _sectionTitle(appText(context, 'account')),
           _settingTile(
-            icon: Icons.person_outline_rounded, title: 'معلومات الحساب',
-            subtitle: user?.email ?? 'إدارة بيانات ملفك الشخصي',
+            icon: Icons.person_outline_rounded, title: appText(context, 'account_info'),
+            subtitle: user?.email ?? appText(context, 'manage_profile'),
             onTap: widget.onEditProfile,
           ),
           _settingTile(
-            icon: Icons.lock_outline_rounded, title: 'كلمة المرور والأمان',
-            subtitle: 'إرسال رابط آمن لتغيير كلمة المرور',
+            icon: Icons.lock_outline_rounded, title: appText(context, 'security'),
+            subtitle: appText(context, 'security_sub'),
             onTap: () async {
               final email = Supabase.instance.client.auth.currentUser?.email;
               if (email == null || email.isEmpty) {
@@ -3168,22 +3185,22 @@ class _SettingsPageState extends State<SettingsPage> {
               }
             },
           ),
-          _sectionTitle('المظهر واللغة'),
+          _sectionTitle(appText(context, 'appearance_language')),
           _settingTile(
             icon: Icons.palette_outlined,
-            title: 'الوضع الداكن والنهاري',
-            subtitle: appThemeMode.value == ThemeMode.dark ? 'الوضع الداكن مفعّل' : 'الوضع النهاري مفعّل',
+            title: appText(context, 'theme'),
+            subtitle: appText(context, appThemeMode.value == ThemeMode.dark ? 'dark_enabled' : 'light_enabled'),
             trailing: Icon(appThemeMode.value == ThemeMode.dark ? Icons.dark_mode : Icons.light_mode, color: accent),
             onTap: _showThemePicker,
           ),
           _settingTile(
             icon: Icons.language_rounded,
-            title: 'لغة التطبيق',
-            subtitle: supportedAppLanguages[appLocale.value] ?? 'العربية',
+            title: appText(context, 'language'),
+            subtitle: supportedAppLanguages[appLocale.value] ?? appText(context, 'language_ar'),
             trailing: const Icon(Icons.chevron_left_rounded, color: Colors.white38),
             onTap: _showLanguagePicker,
           ),
-          _sectionTitle('الخصوصية والتفاعل'),
+          _sectionTitle(appText(context, 'privacy_interaction')),
           SwitchListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 18),
             secondary: Container(
@@ -3194,8 +3211,8 @@ class _SettingsPageState extends State<SettingsPage> {
             title: const Text('حساب خاص', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
             subtitle: Text(
               _loading ? 'جارٍ تحميل الإعداد...' : (_isPrivate
-                ? 'الحساب مضبوط حالياً كخاص'
-                : 'الحساب مضبوط حالياً كعام'),
+                ? appText(context, 'private_on')
+                : appText(context, 'private_off')),
               style: const TextStyle(color: Colors.white54, fontSize: 11),
             ),
             value: _isPrivate,
@@ -3210,7 +3227,7 @@ class _SettingsPageState extends State<SettingsPage> {
             builder: (context, snapshot) {
               final count = snapshot.data?.length ?? 0;
               return _settingTile(
-                icon: Icons.person_add_alt_1_rounded, title: 'طلبات المتابعة',
+                icon: Icons.person_add_alt_1_rounded, title: appText(context, 'follow_requests'),
                 subtitle: count == 0 ? 'مراجعة طلبات الأشخاص لمتابعة حسابك الخاص' : 'لديك $count طلب متابعة بانتظار المراجعة',
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   if (count > 0) Container(
@@ -3226,18 +3243,18 @@ class _SettingsPageState extends State<SettingsPage> {
             },
           ),
           _settingTile(
-            icon: Icons.block_rounded, title: 'الحسابات المحظورة',
+            icon: Icons.block_rounded, title: appText(context, 'blocked'),
             subtitle: 'عرض الحسابات التي حظرتها وإلغاء الحظر',
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BlockedAccountsPage())),
           ),
           _settingTile(
-            icon: Icons.comment_outlined, title: 'التعليقات والإشارات',
+            icon: Icons.comment_outlined, title: appText(context, 'comments_mentions'),
             subtitle: 'إعدادات التحكم بالتعليقات والإشارات قيد الربط',
             onTap: () => _openInfo('التعليقات والإشارات',
               'هذا القسم ظاهر ضمن إعدادات VEDORO، وسيتم تفعيل التحكم بمن يستطيع التعليق أو الإشارة بعد ربط قواعده مع نظام المنشورات.'),
           ),
           _settingTile(
-            icon: Icons.mail_outline_rounded, title: 'من يمكنه مراسلتك',
+            icon: Icons.mail_outline_rounded, title: appText(context, 'messages_from'),
             subtitle: 'خيارات الرسائل قيد الربط',
             onTap: () => _openInfo('الرسائل',
               'سيتم إضافة خيارات استقبال الرسائل من الجميع أو من الحسابات التي تتابعها بعد ربطها بصلاحيات المحادثات.'),
@@ -3250,7 +3267,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           _sectionTitle('حول التطبيق'),
           _settingTile(
-            icon: Icons.info_outline_rounded, title: 'حول VEDORO',
+            icon: Icons.info_outline_rounded, title: appText(context, 'about'),
             subtitle: 'منصتك الاجتماعية للفيديوهات والقصص والرسائل',
             onTap: () => _openInfo('VEDORO', 'مجتمع يجمع الفيديوهات القصيرة والقصص والرسائل في تجربة واحدة.'),
           ),
@@ -3265,7 +3282,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
               icon: const Icon(Icons.logout_rounded),
-              label: const Text('تسجيل الخروج'),
+              label: Text(appText(context, 'logout')),
               onPressed: () async {
                 final confirm = await showDialog<bool>(
                   context: context,
