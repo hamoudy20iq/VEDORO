@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'auth_gate.dart';
 import 'app_localizations.dart';
+import 'gem_wallet_page.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier(ThemeMode.dark);
@@ -3199,6 +3200,12 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: supportedAppLanguages[appLocale.value] ?? appText(context, 'language_ar'),
             trailing: const Icon(Icons.chevron_left_rounded, color: Colors.white38),
             onTap: _showLanguagePicker,
+          ),
+          _settingTile(
+            icon: Icons.diamond_outlined,
+            title: 'محفظة 💎',
+            subtitle: 'رصيدك والهدايا وطلبات الشحن',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GemWalletPage())),
           ),
           _sectionTitle(appText(context, 'privacy_interaction')),
           SwitchListTile(
