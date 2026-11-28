@@ -2689,12 +2689,13 @@ class _AudioDetailsPageState extends State<AudioDetailsPage> {
         .eq('visibility', 'public')
         .eq('moderation_status', 'approved')
         .order('created_at', ascending: false)
-        .limit(120);
+        .limit(1000);
     final sourceRows = rows.where((row) => row['id'].toString() == sourceId).toList();
     if (sourceRows.isEmpty) throw Exception('الصوت غير متاح أو تم حذف الفيديو الأصلي.');
     final source = sourceRows.first;
     final authorIds = rows.map((row) => row['author_id'].toString()).toSet().toList();
     final profiles = await client.from('profiles').select('id, username').inFilter('id', authorIds);
+    final useCountResult = await client.rpc('get_audio_use_count', params: {'p_audio_source_post_id': sourceId});
     final names = <String, String>{for (final p in profiles) p['id'].toString(): '@${p['username'] ?? 'user'}'};
     final items = <Map<String, dynamic>>[];
     final usersWhoUsed = <String>{};
@@ -2726,7 +2727,7 @@ class _AudioDetailsPageState extends State<AudioDetailsPage> {
     return {
       'title': 'الصوت الأصلي - ${names[source['author_id'].toString()] ?? '@vedoro'}',
       'owner': names[source['author_id'].toString()] ?? '@vedoro',
-      'thumbnail_url': sourceThumb, 'items': items, 'use_count': usersWhoUsed.length,
+      'thumbnail_url': sourceThumb, 'items': items, 'use_count': (useCountResult as num).toInt(),
     };
   }
 
