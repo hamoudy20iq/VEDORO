@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'main.dart' show MainScreen;
+import 'app_localizations.dart';
 
 const _accent = Color(0xFF9B6DFF);
 const _background = Color(0xFF08080D);
@@ -166,7 +167,7 @@ class _AuthScreenState extends State<AuthScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _background,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -187,13 +188,13 @@ class _AuthScreenState extends State<AuthScreen> {
                     const Text('مجتمعك. فيديوهاتك. لحظاتك.', textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.white60, fontSize: 15)),
                     const SizedBox(height: 38),
-                    Text(_isSignup ? 'أنشئ حسابك' : 'سجّل دخولك', textAlign: TextAlign.right,
+                    Text(_isSignup ? appText(context, 'signup') : appText(context, 'login'), textAlign: TextAlign.right,
                       style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 20),
                     if (_isSignup) ...[
                       _field(
                         controller: _username,
-                        label: 'اسم المستخدم',
+                        label: appText(context, 'username'),
                         icon: Icons.alternate_email,
                         validator: (value) {
                           final v = (value ?? '').trim();
@@ -208,7 +209,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     ],
                     _field(
                       controller: _email,
-                      label: 'البريد الإلكتروني',
+                      label: appText(context, 'email'),
                       icon: Icons.email_outlined,
                       keyboardType: TextInputType.emailAddress,
                       validator: (value) => !_isValidEmail(value ?? '')
@@ -220,7 +221,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       obscureText: _hidePassword,
                       textDirection: TextDirection.ltr,
                       decoration: InputDecoration(
-                        labelText: 'كلمة المرور',
+                        labelText: appText(context, 'password'),
                         prefixIcon: const Icon(Icons.lock_outline),
                         suffixIcon: IconButton(
                           onPressed: () => setState(() => _hidePassword = !_hidePassword),
@@ -245,20 +246,20 @@ class _AuthScreenState extends State<AuthScreen> {
                       child: _loading
                           ? const SizedBox(width: 22, height: 22,
                               child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : Text(_isSignup ? 'إنشاء الحساب' : 'تسجيل الدخول',
+                          : Text(_isSignup ? appText(context, 'create_account') : appText(context, 'sign_in'),
                               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                     ),
                     const SizedBox(height: 10),
                     if (!_isSignup)
                       TextButton(
                         onPressed: _loading ? null : _resetPassword,
-                        child: const Text('نسيت كلمة المرور؟', style: TextStyle(color: Colors.white70)),
+                        child: Text(appText(context, 'forgot_password'), style: TextStyle(color: Colors.white70)),
                       ),
                     TextButton(
                       onPressed: _loading ? null : () => setState(() => _isSignup = !_isSignup),
                       child: Text(
                         _isSignup ? 'عندك حساب؟ سجّل دخولك' : 'ما عندك حساب؟ أنشئ حساب جديد',
-                        style: const TextStyle(color: Colors.white70),
+                        style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .75)),
                       ),
                     ),
                     const SizedBox(height: 30),
