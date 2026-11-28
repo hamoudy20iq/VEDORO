@@ -184,16 +184,16 @@ class _MainScreenState extends State<MainScreen> {
         selectedIndex: tab,
         onDestinationSelected: openTab,
         destinations: [
-          const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: appTextForLanguage(appLocale.value.languageCode, 'home')),
-          const NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: appText(context, 'explore')),
+          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: appTextForLanguage(appLocale.value.languageCode, 'home')),
+          NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: appTextForLanguage(appLocale.value.languageCode, 'explore')),
           NavigationDestination(
             icon: const NotificationBellIcon(),
             selectedIcon: const NotificationBellIcon(selected: true),
-            label: appText(context, 'notifications'),
+            label: appTextForLanguage(appLocale.value.languageCode, 'notifications'),
           ),
-          const NavigationDestination(icon: Icon(Icons.add_box_outlined), selectedIcon: Icon(Icons.add_box), label: appText(context, 'create')),
-          const NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: appText(context, 'messages')),
-          const NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: appText(context, 'profile')),
+          NavigationDestination(icon: Icon(Icons.add_box_outlined), selectedIcon: Icon(Icons.add_box), label: appTextForLanguage(appLocale.value.languageCode, 'create')),
+          NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: appTextForLanguage(appLocale.value.languageCode, 'messages')),
+          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: appTextForLanguage(appLocale.value.languageCode, 'profile')),
         ],
       ),
     );
