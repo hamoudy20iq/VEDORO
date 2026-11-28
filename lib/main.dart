@@ -3845,6 +3845,97 @@ class _AnalyticsTile extends StatelessWidget {
   );
 }
 
+class AdminGemTopupsPage extends StatefulWidget {
+  const AdminGemTopupsPage({super.key});
+  @override
+  State<AdminGemTopupsPage> createState() => _AdminGemTopupsPageState();
+}
+
+class _AdminGemTopupsPageState extends State<AdminGemTopupsPage> {
+  late Future<List<Map<String, dynamic>>> _requests;
+  final Set<String> _busy = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _requests = _load();
+  }
+
+  Future<List<Map<String, dynamic>>> _load() async {
+    final rows = await Supabase.instance.client.from('gem_topup_requests')
+      .select('id,user_id,provider,amount_minor,currency,gems_requested,provider_reference,created_at')
+      .eq('status','pending').order('created_at',ascending: true);
+    return List<Map<String,dynamic>>.from(rows);
+  }
+
+  Future<void> _review(Map<String,dynamic> item, bool approve) async {
+    final id=item['id'].toString();
+    if(_busy.contains(id)) return;
+    setState(()=>_busy.add(id));
+    try {
+      await Supabase.instance.client.rpc('review_gem_topup_request',params:{
+        'p_request_id':id,'p_approve':approve,
+      });
+      if(!mounted)return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content:Text(approve?'تم تأكيد الشحن وإضافة 💎 إلى المحفظة':'تم رفض طلب الشحن'),
+      ));
+      setState(()=>_requests=_load());
+    } catch(e) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تنفيذ المراجعة: $e')));
+    } finally {
+      if(mounted)setState(()=>_busy.remove(id));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('مراجعة طلبات الشحن')),
+    body:FutureBuilder<List<Map<String,dynamic>>>(
+      future:_requests,
+      builder:(context,snapshot){
+        if(snapshot.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+        if(snapshot.hasError)return Center(child:Text('تعذر تحميل الطلبات: \${snapshot.error}'));
+        final rows=snapshot.data??[];
+        if(rows.isEmpty)return const Center(child:Text('لا توجد طلبات شحن معلّقة'));
+        return ListView.builder(
+          padding:const EdgeInsets.all(12),itemCount:rows.length,
+          itemBuilder:(context,index){
+            final item=rows[index];final id=item['id'].toString();final busy=_busy.contains(id);
+            final provider=switch(item['provider']){
+              'mastercard'=>'Mastercard','qi_card'=>'Qi Card','google_play'=>'Google Play',
+              'zain_iraq'=>'Zain Iraq','asiacell'=>'Asiacell','korek'=>'Korek',_=>'Other',
+            };
+            return Card(child:Padding(
+              padding:const EdgeInsets.all(12),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text('\${item['gems_requested']} 💎 • \${item['amount_minor']} \${item['currency']}',
+                  style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17)),
+                const SizedBox(height:5),
+                Text('الطريقة: $provider'),
+                Text('معرّف المستخدم: \${item['user_id']}'),
+                if(item['provider_reference']!=null)Text('مرجع الدفع: \${item['provider_reference']}'),
+                const SizedBox(height:10),
+                Row(children:[
+                  Expanded(child:FilledButton(
+                    onPressed:busy?null:()=>_review(item,true),
+                    child:const Text('تأكيد الدفع وإضافة 💎'),
+                  )),
+                  const SizedBox(width:8),
+                  Expanded(child:OutlinedButton(
+                    onPressed:busy?null:()=>_review(item,false),
+                    child:const Text('رفض'),
+                  )),
+                ]),
+              ]),
+            ));
+          },
+        );
+      },
+    ),
+  );
+}
+
 class AdminReviewPage extends StatefulWidget {
   const AdminReviewPage({super.key});
   @override
@@ -3897,7 +3988,7 @@ class _AdminReviewPageState extends State<AdminReviewPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('مراجعة المنشورات')),
+    appBar: AppBar(title: const Text('مراجعة المنشورات'), actions: [IconButton(tooltip: 'طلبات شحن 💎', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminGemTopupsPage())), icon: const Icon(Icons.diamond_outlined))]),
     body: FutureBuilder<List<Map<String, dynamic>>>(
       future: _pending,
       builder: (context, snapshot) {
