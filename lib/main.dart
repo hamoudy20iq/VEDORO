@@ -962,6 +962,109 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     }
   }
 
+  Future<void> _copyVideoLink() async {
+    await Clipboard.setData(ClipboardData(text: widget.video.url));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('تم نسخ رابط الفيديو')),
+    );
+  }
+
+  Future<void> _addVideoToStory() async {
+    final postId = widget.video.postId;
+    final user = Supabase.instance.client.auth.currentUser;
+    if (postId == null || user == null || actionBusy) return;
+    setState(() => actionBusy = true);
+    try {
+      final client = Supabase.instance.client;
+      final post = await client.from('posts').select('media_path')
+        .eq('id', postId).maybeSingle();
+      final sourcePath = post?['media_path']?.toString();
+      if (sourcePath == null || sourcePath.isEmpty) {
+        throw Exception('ملف الفيديو غير متاح');
+      }
+      final bytes = await client.storage.from('vedoro-videos').download(sourcePath);
+      final storyPath = '${user.id}/${DateTime.now().microsecondsSinceEpoch}.mp4';
+      await client.storage.from('vedoro-stories').uploadBinary(
+        storyPath, bytes,
+        fileOptions: const FileOptions(contentType: 'video/mp4', upsert: false),
+      );
+      try {
+        await client.from('stories').insert({
+          'user_id': user.id,
+          'media_path': storyPath,
+          'media_type': 'video',
+          'caption': widget.video.caption,
+          'expires_at': DateTime.now().toUtc().add(const Duration(hours: 24)).toIso8601String(),
+        });
+      } catch (_) {
+        try { await client.storage.from('vedoro-stories').remove([storyPath]); } catch (_) {}
+        rethrow;
+      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تمت إضافة الفيديو إلى قصتك لمدة 24 ساعة 💜')),
+      );
+    } catch (e) {
+      if (mounted) _showActionError('تعذرت إضافة الفيديو إلى القصة: $e');
+    } finally {
+      if (mounted) setState(() => actionBusy = false);
+    }
+  }
+
+  void _showShareOptions() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('مشاركة الفيديو', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 22),
+              Row(
+                children: [
+                  Expanded(child: _ShareOption(
+                    icon: Icons.link_rounded, label: 'نسخ الرابط',
+                    onTap: () { Navigator.pop(sheetContext); _copyVideoLink(); },
+                  )),
+                  Expanded(child: _ShareOption(
+                    icon: Icons.add_photo_alternate_outlined, label: 'إضافة إلى القصة',
+                    onTap: () { Navigator.pop(sheetContext); _addVideoToStory(); },
+                  )),
+                  Expanded(child: _ShareOption(
+                    icon: Icons.repeat_rounded, label: 'إعادة نشر',
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _showActionError('ميزة إعادة النشر قيد التجهيز.');
+                    },
+                  )),
+                  Expanded(child: _ShareOption(
+                    icon: Icons.download_rounded, label: 'تنزيل',
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _showActionError('نعمل على تجهيز تنزيل الفيديو مع علامة VEDORO المائية.');
+                    },
+                  )),
+                  Expanded(child: _ShareOption(
+                    icon: Icons.campaign_outlined, label: 'ترويج',
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _showActionError('ميزة ترويج الفيديو قيد التجهيز.');
+                    },
+                  )),
+                ],
+              ),
+              const SizedBox(height: 10),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _reportPost() async {
     final postId = widget.video.postId;
     final user = Supabase.instance.client.auth.currentUser;
@@ -1267,13 +1370,11 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
             const SizedBox(height: 20),
             _ActionButton(icon: saved ? Icons.bookmark : Icons.bookmark_border, label: saved ? 'محفوظ' : 'حفظ', color: saved ? accent : Colors.white, onTap: _toggleSaved),
             const SizedBox(height: 20),
-            _ActionButton(icon: Icons.share_outlined, label: 'مشاركة', onTap: () async { await Clipboard.setData(ClipboardData(text: widget.video.url)); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نسخ رابط الفيديو'))); }),
+            _ActionButton(icon: Icons.share_outlined, label: 'مشاركة', onTap: _showShareOptions),
             const SizedBox(height: 20),
             _ActionButton(icon: Icons.music_note_rounded, label: 'الصوت', onTap: _openAudioDetails, onLongPress: _toggleMute),
             const SizedBox(height: 18),
             _ActionButton(icon: Icons.speed, label: '${playbackSpeed}x', onTap: _showPlaybackSpeed),
-            const SizedBox(height: 18),
-            _ActionButton(icon: Icons.flag_outlined, label: 'إبلاغ', onTap: _reportPost),
           ]),
         ),
         if (widget.video.status == 'pending')
@@ -1352,6 +1453,38 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
       ]),
     );
   }
+}
+
+class _ShareOption extends StatelessWidget {
+  const _ShareOption({required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    borderRadius: BorderRadius.circular(14),
+    onTap: onTap,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 48, height: 48,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: .14),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: accent, size: 24),
+          ),
+          const SizedBox(height: 8),
+          Text(label, textAlign: TextAlign.center,
+            maxLines: 2, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600)),
+        ],
+      ),
+    ),
+  );
 }
 
 class _ActionButton extends StatefulWidget {
