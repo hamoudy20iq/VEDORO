@@ -2728,7 +2728,7 @@ class _MessagesPageState extends State<MessagesPage> {
           padding: EdgeInsets.fromLTRB(16, 12, 16, MediaQuery.of(ctx).viewInsets.bottom + 12),
           child: SizedBox(height: 520, child: Column(children: [
             const Text('إنشاء مجموعة جديدة', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-            TextField(controller: nameController, maxLength: 40, decoration: const InputDecoration(labelText: 'اسم المجموعة')),
+            TextField(controller: nameController, maxLength: 40, onChanged: (_) => refresh(() {}), decoration: const InputDecoration(labelText: 'اسم المجموعة')),
             TextField(controller: searchController, onChanged: (_) => refresh(() {}),
               decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'ابحث عن أعضاء')),
             Expanded(child: FutureBuilder<List<Map<String, dynamic>>>(
