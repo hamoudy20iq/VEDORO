@@ -3756,7 +3756,7 @@ class _ChatPageState extends State<ChatPage> {
           IconButton(onPressed: _sending ? null : _showMediaOptions, icon: const Icon(Icons.add_circle_outline, color: accent)),
           IconButton(onPressed: _sending ? null : _toggleVoiceRecording, icon: Icon(_recordingVoice ? Icons.stop_circle_rounded : Icons.mic_none_rounded, color: _recordingVoice ? Colors.redAccent : accent), tooltip: _recordingVoice ? 'إيقاف وإرسال التسجيل' : 'تسجيل رسالة صوتية'),
           Expanded(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            if (_recordingVoice) const Align(alignment: Alignment.centerRight, child: Padding(padding: EdgeInsets.only(bottom: 4), child: Text('يسجل الآن... اضغط إيقاف لإرسال الصوت', style: TextStyle(color: Colors.redAccent, fontSize: 11))),
+            if (_recordingVoice) const Align(alignment: Alignment.centerRight, child: Padding(padding: EdgeInsets.only(bottom: 4), child: Text('يسجل الآن... اضغط إيقاف لإرسال الصوت', style: TextStyle(color: Colors.redAccent, fontSize: 11)))),
             if (_otherTyping) const Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.only(left: 12, bottom: 4), child: Text('يكتب الآن...', style: TextStyle(color: accent, fontSize: 11)))),
             if (_replyTo != null) Container(
               margin: const EdgeInsets.only(bottom: 6), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
