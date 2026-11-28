@@ -14,7 +14,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier(ThemeMode.dark);
 final ValueNotifier<Locale> appLocale = ValueNotifier(const Locale('ar'));
 
-const supportedAppLanguages = <Locale, String>{
+final supportedAppLanguages = <Locale, String>{
   Locale('ar'): 'العربية',
   Locale('en'): 'English',
   Locale('ku'): 'کوردی',
