@@ -2694,7 +2694,7 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<Map<String, dynamic>> _loadProfile() async {
     final user = Supabase.instance.client.auth.currentUser!;
     final row = await Supabase.instance.client.from('profiles')
-      .select('username, display_name, bio, avatar_path, is_private, is_verified, verification_status')
+      .select('username, display_name, bio, avatar_path, is_private, is_verified, verification_status, last_username_change_at, last_display_name_change_at')
       .eq('id', user.id).maybeSingle();
     return row ?? {
       'username': user.userMetadata?['username'] ?? 'user',
@@ -2780,6 +2780,20 @@ class _ProfilePageState extends State<ProfilePage> {
     final username = TextEditingController(text: current['username']?.toString() ?? '');
     final displayName = TextEditingController(text: current['display_name']?.toString() ?? '');
     final bio = TextEditingController(text: current['bio']?.toString() ?? '');
+    final lastUsernameChange = DateTime.tryParse(current['last_username_change_at']?.toString() ?? '');
+    final lastDisplayNameChange = DateTime.tryParse(current['last_display_name_change_at']?.toString() ?? '');
+    final usernameAvailableAt = lastUsernameChange?.add(const Duration(days: 30));
+    final displayNameAvailableAt = lastDisplayNameChange?.add(const Duration(days: 7));
+    final now = DateTime.now();
+    final usernameLocked = usernameAvailableAt != null && now.isBefore(usernameAvailableAt);
+    final displayNameLocked = displayNameAvailableAt != null && now.isBefore(displayNameAvailableAt);
+    String cooldownText(DateTime? availableAt, int intervalDays) {
+      if (availableAt == null || !now.isBefore(availableAt)) {
+        return 'يمكن التغيير مرة كل $intervalDays يوم';
+      }
+      final remainingDays = (availableAt.difference(now).inHours / 24).ceil();
+      return 'يمكن التغيير بعد $remainingDays يوم';
+    }
     final formKey = GlobalKey<FormState>();
     final save = await showModalBottomSheet<bool>(
       context: context, isScrollControlled: true, backgroundColor: Theme.of(context).colorScheme.surface,
@@ -2793,8 +2807,24 @@ class _ProfilePageState extends State<ProfilePage> {
               const Text('تعديل الملف الشخصي', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
             ]),
             const SizedBox(height: 14),
-            TextFormField(controller: username, decoration: const InputDecoration(labelText: 'اسم المستخدم'), validator: (v) => (v == null || v.trim().length < 3) ? 'اكتب 3 أحرف على الأقل' : null),
-            TextFormField(controller: displayName, decoration: const InputDecoration(labelText: 'الاسم الظاهر'), validator: (v) => (v == null || v.trim().isEmpty) ? 'الاسم مطلوب' : null),
+            TextFormField(
+              controller: username,
+              enabled: !usernameLocked,
+              decoration: InputDecoration(
+                labelText: 'اسم المستخدم',
+                helperText: cooldownText(usernameAvailableAt, 30),
+              ),
+              validator: (v) => (v == null || v.trim().length < 3) ? 'اكتب 3 أحرف على الأقل' : null,
+            ),
+            TextFormField(
+              controller: displayName,
+              enabled: !displayNameLocked,
+              decoration: InputDecoration(
+                labelText: 'الاسم الظاهر',
+                helperText: cooldownText(displayNameAvailableAt, 7),
+              ),
+              validator: (v) => (v == null || v.trim().isEmpty) ? 'الاسم مطلوب' : null,
+            ),
             TextFormField(controller: bio, maxLength: 160, maxLines: 3, decoration: const InputDecoration(labelText: 'نبذة عنك')),
             const SizedBox(height: 12),
             FilledButton(onPressed: () {
@@ -2821,10 +2851,14 @@ class _ProfilePageState extends State<ProfilePage> {
       } catch (e) {
         if (mounted) {
           final errorText = e.toString();
-          final message = errorText.contains('profiles_username_normalized_unique_idx') ||
-                  errorText.contains('23505')
-              ? 'اسم المستخدم محجوز بالفعل، اختَر اسماً آخر.'
-              : 'تعذر تحديث الملف: $e';
+          final message = errorText.contains('username_change_cooldown')
+              ? 'ما تگدر تغيّر اليوزر إلا بعد مرور 30 يوم على آخر تغيير.'
+              : errorText.contains('display_name_change_cooldown')
+                  ? 'ما تگدر تغيّر الاسم الظاهر إلا بعد مرور 7 أيام على آخر تغيير.'
+                  : errorText.contains('profiles_username_normalized_unique_idx') ||
+                          errorText.contains('23505')
+                      ? 'اسم المستخدم محجوز بالفعل، اختَر اسماً آخر.'
+                      : 'تعذر تحديث الملف: $e';
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
         }
       } finally {
