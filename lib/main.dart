@@ -137,7 +137,7 @@ class _MainScreenState extends State<MainScreen> {
   int feedRefresh = 0;
 
   void openTab(int index) {
-    if (index == 3) {
+    if (index == 2) {
       _showCreateNotice();
       return;
     }
@@ -170,7 +170,6 @@ class _MainScreenState extends State<MainScreen> {
   Widget build(BuildContext context) {
     final pages = [
       FeedScreen(key: ValueKey(feedRefresh), onPageChanged: (i) => activeVideo = i),
-      const ExplorePage(),
       const NotificationsPage(),
       const SizedBox.shrink(),
       const MessagesPage(),
@@ -186,7 +185,6 @@ class _MainScreenState extends State<MainScreen> {
         onDestinationSelected: openTab,
         destinations: [
           NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: appTextForLanguage(appLocale.value.languageCode, 'home')),
-          NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: appTextForLanguage(appLocale.value.languageCode, 'explore')),
           NavigationDestination(
             icon: const NotificationBellIcon(),
             selectedIcon: const NotificationBellIcon(selected: true),
@@ -1926,8 +1924,6 @@ class _ExplorePageState extends State<ExplorePage> {
   Widget build(BuildContext context) => SafeArea(child: Padding(
     padding: const EdgeInsets.all(18),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('اكتشف', style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold)),
-      const SizedBox(height: 10),
       const StoryTray(),
       const SizedBox(height: 10),
       TextField(
@@ -2078,35 +2074,54 @@ class _MessagesPageState extends State<MessagesPage> {
     }
   }
 
+  int _section = 0;
+
   @override
   Widget build(BuildContext context) => SafeArea(child: Column(children: [
-    Padding(padding: const EdgeInsets.fromLTRB(20, 18, 16, 12), child: Row(children: [
-      const Expanded(child: Text('الرسائل', style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold))),
-      IconButton(onPressed: _newChat, icon: const Icon(Icons.edit_square, color: accent), tooltip: 'محادثة جديدة'),
+    Padding(padding: const EdgeInsets.fromLTRB(20, 18, 16, 10), child: Row(children: [
+      Expanded(child: Text(_section == 0 ? 'الرسائل' : 'اكتشف', style: const TextStyle(fontSize: 27, fontWeight: FontWeight.bold))),
+      if (_section == 0)
+        IconButton(onPressed: _newChat, icon: const Icon(Icons.edit_square, color: accent), tooltip: 'محادثة جديدة'),
     ])),
-    Expanded(child: FutureBuilder<List<Map<String, dynamic>>>(
-      future: _chats,
-      builder: (context, snap) {
-        if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: accent));
-        if (snap.hasError) return Center(child: Text('تعذر تحميل المحادثات: ${snap.error}'));
-        final chats = snap.data ?? [];
-        if (chats.isEmpty) return const Center(child: Text('ما عندك محادثات بعد. اضغط زر القلم لبدء محادثة.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)));
-        return ListView.separated(
-          itemCount: chats.length, separatorBuilder: (_, __) => const Divider(color: Colors.white12),
-          itemBuilder: (context, i) {
-            final item = chats[i];
-            return ListTile(
-              leading: const VedoroAvatar(radius: 23),
-              title: const Text('محادثة VEDORO'),
-              subtitle: Text(item['body'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(
-                conversationId: item['conversation_id'].toString(), title: 'محادثة',
-              ))).then((_) { if (mounted) setState(() => _chats = _loadChats()); }),
-            );
-          },
-        );
-      },
-    )),
+    Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: SegmentedButton<int>(
+        segments: const [
+          ButtonSegment(value: 0, label: Text('المحادثات'), icon: Icon(Icons.chat_bubble_outline)),
+          ButtonSegment(value: 1, label: Text('اكتشف'), icon: Icon(Icons.explore_outlined)),
+        ],
+        selected: {_section},
+        onSelectionChanged: (value) => setState(() => _section = value.first),
+        showSelectedIcon: false,
+      ),
+    ),
+    Expanded(
+      child: _section == 1
+        ? const ExplorePage()
+        : FutureBuilder<List<Map<String, dynamic>>>(
+            future: _chats,
+            builder: (context, snap) {
+              if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: accent));
+              if (snap.hasError) return Center(child: Text('تعذر تحميل المحادثات: ${snap.error}'));
+              final chats = snap.data ?? [];
+              if (chats.isEmpty) return const Center(child: Text('ما عندك محادثات بعد. اضغط زر القلم لبدء محادثة.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)));
+              return ListView.separated(
+                itemCount: chats.length, separatorBuilder: (_, __) => const Divider(color: Colors.white12),
+                itemBuilder: (context, i) {
+                  final item = chats[i];
+                  return ListTile(
+                    leading: const VedoroAvatar(radius: 23),
+                    title: const Text('محادثة VEDORO'),
+                    subtitle: Text(item['body'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(
+                      conversationId: item['conversation_id'].toString(), title: 'محادثة',
+                    ))).then((_) { if (mounted) setState(() => _chats = _loadChats()); }),
+                  );
+                },
+              );
+            },
+          ),
+    ),
   ]));
 }
 
