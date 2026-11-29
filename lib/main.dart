@@ -1933,7 +1933,12 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
         Positioned(
           right: 8, bottom: 18,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const CircleAvatar(radius: 20, backgroundColor: Colors.white24, child: Icon(Icons.person, size: 22, color: Colors.white)),
+            InkWell(
+              onTap: widget.video.authorId == null ? null : () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => PublicProfilePage(userId: widget.video.authorId!),
+              )),
+              child: const CircleAvatar(radius: 20, backgroundColor: Colors.white24, child: Icon(Icons.person, size: 22, color: Colors.white)),
+            ),
             const SizedBox(height: 10),
             _ActionButton(icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, label: '$likeCount', color: liked ? accent : Colors.white, onTap: _toggleLike),
             const SizedBox(height: 9),
@@ -1959,7 +1964,12 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
           left: 16, right: 86, bottom: 28,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Text(widget.video.user, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              GestureDetector(
+                onTap: widget.video.authorId == null ? null : () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => PublicProfilePage(userId: widget.video.authorId!),
+                )),
+                child: Text(widget.video.user, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, decoration: TextDecoration.underline)),
+              ),
               const SizedBox(width: 10),
               OutlinedButton(
                 onPressed: actionBusy ? null : _toggleFollow,
@@ -4771,6 +4781,127 @@ class _ChatVideoPageState extends State<ChatVideoPage> {
   );
 }
 
+class PublicProfilePage extends StatefulWidget {
+  const PublicProfilePage({super.key, required this.userId});
+  final String userId;
+  @override
+  State<PublicProfilePage> createState() => _PublicProfilePageState();
+}
+
+class _PublicProfilePageState extends State<PublicProfilePage> {
+  late Future<Map<String, dynamic>> _data;
+  @override
+  void initState() { super.initState(); _data = _load(); }
+
+  Future<Map<String, dynamic>> _load() async {
+    final client = Supabase.instance.client;
+    final viewer = client.auth.currentUser;
+    if (viewer == null) throw Exception('سجّل الدخول أولاً');
+    if (viewer.id == widget.userId) throw Exception('هذا ملفك الشخصي');
+    final profile = await client.from('profiles')
+      .select('id, username, display_name, bio, avatar_path, cover_path, is_private, is_verified, show_profile_views')
+      .eq('id', widget.userId).single();
+    if (profile['show_profile_views'] != false) {
+      await client.from('profile_views').insert({'profile_id': widget.userId, 'viewer_id': viewer.id});
+    }
+    final follows = await client.from('follows').select('follower_id')
+      .eq('follower_id', viewer.id).eq('followed_id', widget.userId);
+    final posts = await client.from('posts').select('id')
+      .eq('author_id', widget.userId).eq('moderation_status', 'approved').eq('visibility', 'public');
+    final followers = await client.from('follows').select('follower_id')
+      .eq('followed_id', widget.userId);
+    return {'profile': profile, 'following': follows.isNotEmpty, 'posts': posts.length, 'followers': followers.length};
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('الملف الشخصي')),
+    body: FutureBuilder<Map<String, dynamic>>(
+      future: _data,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: accent));
+        if (snap.hasError) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('تعذر فتح الملف الشخصي: ${snap.error}', textAlign: TextAlign.center)));
+        final data = snap.data!;
+        final p = Map<String, dynamic>.from(data['profile'] as Map);
+        final private = p['is_private'] == true;
+        final avatar = p['avatar_path']?.toString();
+        final avatarUrl = avatar == null || avatar.isEmpty ? null : Supabase.instance.client.storage.from('vedoro-avatars').getPublicUrl(avatar);
+        return ListView(padding: const EdgeInsets.all(20), children: [
+          const SizedBox(height: 18),
+          Center(child: CircleAvatar(radius: 48, backgroundImage: avatarUrl == null ? null : NetworkImage(avatarUrl), child: avatarUrl == null ? const Icon(Icons.person, size: 48) : null)),
+          const SizedBox(height: 12),
+          Center(child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Text((p['display_name'] ?? p['username'] ?? 'مستخدم').toString(), style: const TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
+            if (p['is_verified'] == true) const Padding(padding: EdgeInsets.only(right: 5), child: Icon(Icons.verified, color: Color(0xFF36A3FF))),
+          ])),
+          Center(child: Text('@${p['username'] ?? 'user'}', style: const TextStyle(color: Colors.white60))),
+          if ((p['bio'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(p['bio'].toString(), textAlign: TextAlign.center)),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+            _ProfileStat(value: '${data['posts']}', label: 'منشورات'),
+            _ProfileStat(value: '${data['followers']}', label: 'المتابعون'),
+          ]),
+          const SizedBox(height: 20),
+          if (private && data['following'] != true)
+            const Center(child: Text('هذا الحساب خاص. تابع الحساب لرؤية منشوراته.', style: TextStyle(color: Colors.white60)))
+          else
+            const Center(child: Text('تم فتح الملف الشخصي وتسجيل الزيارة إذا كان سجل الزيارات مفعّلاً.', style: TextStyle(color: Colors.white54))),
+        ]);
+      },
+    ),
+  );
+}
+
+class ProfileViewsPage extends StatefulWidget {
+  const ProfileViewsPage({super.key});
+  @override
+  State<ProfileViewsPage> createState() => _ProfileViewsPageState();
+}
+
+class _ProfileViewsPageState extends State<ProfileViewsPage> {
+  late Future<List<Map<String, dynamic>>> _views;
+  @override
+  void initState() { super.initState(); _views = _load(); }
+  Future<List<Map<String, dynamic>>> _load() async {
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser!.id;
+    final rows = await client.from('profile_views').select('viewer_id, viewed_at')
+      .eq('profile_id', uid).order('viewed_at', ascending: false).limit(100);
+    final ids = rows.map((r) => r['viewer_id'].toString()).toSet().toList();
+    final profiles = ids.isEmpty ? [] : await client.from('profiles')
+      .select('id, username, display_name, avatar_path').inFilter('id', ids);
+    final byId = {for (final p in profiles) p['id'].toString(): p};
+    return rows.map((r) => <String, dynamic>{...Map<String, dynamic>.from(r), 'profile': byId[r['viewer_id'].toString()]}).toList();
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('زيارات الملف الشخصي'), actions: [
+      IconButton(onPressed: () => setState(() => _views = _load()), icon: const Icon(Icons.refresh)),
+    ]),
+    body: FutureBuilder<List<Map<String, dynamic>>>(
+      future: _views,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: accent));
+        if (snap.hasError) return Center(child: Text('تعذر تحميل الزيارات: ${snap.error}'));
+        final rows = snap.data ?? [];
+        if (rows.isEmpty) return const Center(child: Text('ما عندك زيارات جديدة لحد الآن 💜'));
+        return ListView.separated(
+          itemCount: rows.length, separatorBuilder: (_, __) => const Divider(height: 1),
+          itemBuilder: (context, i) {
+            final p = rows[i]['profile'] as Map?;
+            final when = DateTime.tryParse(rows[i]['viewed_at'].toString())?.toLocal();
+            return ListTile(
+              leading: VedoroAvatar(path: p?['avatar_path']?.toString(), radius: 22),
+              title: Text((p?['display_name'] ?? '@${p?['username'] ?? 'user'}').toString()),
+              subtitle: Text('@${p?['username'] ?? 'user'} • ${when == null ? '' : when.toString().substring(0, 16)}'),
+              onTap: p == null ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => PublicProfilePage(userId: p['id'].toString()))),
+            );
+          },
+        );
+      },
+    ),
+  );
+}
+
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
   @override
@@ -5340,6 +5471,26 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                   ),
                   Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+                    child: FutureBuilder<List<Map<String, dynamic>>>(
+                      future: Supabase.instance.client.from('profile_views').select('id')
+                        .eq('profile_id', user!.id).order('viewed_at', ascending: false).limit(100),
+                      builder: (context, viewSnap) {
+                        final count = viewSnap.data?.length ?? 0;
+                        return Card(
+                          color: Theme.of(context).colorScheme.surface,
+                          child: ListTile(
+                            leading: const Icon(Icons.visibility_outlined, color: accent),
+                            title: const Text('زيارات الملف الشخصي'),
+                            subtitle: Text(viewSnap.hasError ? 'تعذر تحميل الزيارات' : 'آخر الزيارات • $count'),
+                            trailing: const Icon(Icons.chevron_left_rounded),
+                            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileViewsPage())),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  Padding(
                     padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -5880,6 +6031,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String _mentionsPermission = 'everyone';
   bool _showActivityStatus = true;
   bool _showLastSeen = true;
+  bool _showProfileViews = true;
   String _searchQuery = '';
 
   @override
@@ -5894,7 +6046,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (uid == null) return;
       final row = await Supabase.instance.client.from('profiles')
           .select('is_private, hide_followers, hide_following, hide_likes, comments_permission, messages_permission, story_default_audience, mentions_permission, show_activity_status, show_last_seen').eq('id', uid).maybeSingle();
-      if (mounted) setState(() { _isPrivate = row?['is_private'] == true; _hideFollowers = row?['hide_followers'] == true; _hideFollowing = row?['hide_following'] == true; _hideLikes = row?['hide_likes'] == true; _commentsPermission = (row?['comments_permission'] ?? 'everyone').toString(); _messagesPermission = (row?['messages_permission'] ?? 'everyone').toString(); _storyDefaultAudience = (row?['story_default_audience'] ?? 'followers').toString(); _mentionsPermission = (row?['mentions_permission'] ?? 'everyone').toString(); _showActivityStatus = row?['show_activity_status'] != false; _showLastSeen = row?['show_last_seen'] != false; });
+      if (mounted) setState(() { _isPrivate = row?['is_private'] == true; _hideFollowers = row?['hide_followers'] == true; _hideFollowing = row?['hide_following'] == true; _hideLikes = row?['hide_likes'] == true; _commentsPermission = (row?['comments_permission'] ?? 'everyone').toString(); _messagesPermission = (row?['messages_permission'] ?? 'everyone').toString(); _storyDefaultAudience = (row?['story_default_audience'] ?? 'followers').toString(); _mentionsPermission = (row?['mentions_permission'] ?? 'everyone').toString(); _showActivityStatus = row?['show_activity_status'] != false; _showLastSeen = row?['show_last_seen'] != false; _showProfileViews = row?['show_profile_views'] != false; });
     } catch (_) {
       if (mounted) _showMessage('تعذر تحميل إعداد الخصوصية');
     } finally {
@@ -5973,6 +6125,18 @@ class _SettingsPageState extends State<SettingsPage> {
         _showMessage('تم حفظ إعداد الظهور');
       }
     } catch (e) { if (mounted) _showMessage('تعذر حفظ الإعداد: $e'); }
+    finally { if (mounted) setState(() => _saving = false); }
+  }
+
+  Future<void> _setProfileViews(bool value) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      if (uid == null) throw Exception('انتهت جلسة الحساب');
+      await Supabase.instance.client.from('profiles').update({'show_profile_views': value}).eq('id', uid);
+      if (mounted) { setState(() => _showProfileViews = value); _showMessage(value ? 'تم تشغيل سجل زيارات الملف الشخصي' : 'تم إيقاف سجل زيارات الملف الشخصي'); }
+    } catch (e) { if (mounted) _showMessage('تعذر حفظ إعداد الزيارات: $e'); }
     finally { if (mounted) setState(() => _saving = false); }
   }
 
@@ -6238,6 +6402,10 @@ class _SettingsPageState extends State<SettingsPage> {
         _privacySwitch(icon: Icons.access_time_rounded, title: 'إظهار آخر ظهور',
           subtitle: 'السماح بعرض آخر وقت نشاط لك',
           value: _showLastSeen, onChanged: _loading || _saving ? null : (v) => _setPresencePrivacy('show_last_seen', v)),
+      if (_matches('زيارات الملف الشخصي سجل الزيارات'))
+        _privacySwitch(icon: Icons.visibility_outlined, title: 'سجل زيارات الملف الشخصي',
+          subtitle: 'السماح بتسجيل زياراتك وإظهار من زار ملفك، ويمكنك إيقافه بأي وقت',
+          value: _showProfileViews, onChanged: _loading || _saving ? null : _setProfileViews),
     ];
     final about = <Widget>[
       if (_matches('حول التطبيق عن vedoro'))
