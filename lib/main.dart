@@ -219,13 +219,17 @@ class _MainScreenState extends State<MainScreen> {
   int tab = 0;
   int activeVideo = 0;
   int feedRefresh = 0;
+  int profileRefresh = 0;
 
   void openTab(int index) {
     if (index == 1) {
       _showCreateNotice();
       return;
     }
-    setState(() => tab = index);
+    setState(() {
+      tab = index;
+      if (index == 4) profileRefresh++;
+    });
   }
 
   void _showCreateNotice() {
@@ -257,7 +261,7 @@ class _MainScreenState extends State<MainScreen> {
       const SizedBox.shrink(),
       const MessagesPage(),
       const NotificationsPage(),
-      const ProfilePage(),
+      ProfilePage(key: ValueKey(profileRefresh)), 
     ];
     return Scaffold(
       body: IndexedStack(index: tab, children: pages),
@@ -1741,8 +1745,17 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
             if (mounted) setState(() => followRequestSent = true);
           }
         } else {
-          await Supabase.instance.client.from('follows')
-              .insert({'follower_id': user.id, 'followed_id': authorId});
+          await Supabase.instance.client.from('follows').upsert(
+            {'follower_id': user.id, 'followed_id': authorId},
+            onConflict: 'follower_id,followed_id',
+            ignoreDuplicates: true,
+          );
+          final savedFollow = await Supabase.instance.client.from('follows')
+              .select('follower_id')
+              .eq('follower_id', user.id)
+              .eq('followed_id', authorId)
+              .maybeSingle();
+          if (savedFollow == null) throw Exception('لم يتم حفظ المتابعة في قاعدة البيانات');
           if (mounted) setState(() => following = true);
         }
       }
@@ -1813,7 +1826,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
                                 visualDensity: VisualDensity.compact,
                                 onPressed: () => _toggleCommentLike(item, refreshSheet),
                                 icon: Icon(item['is_liked'] == true ? Icons.favorite : Icons.favorite_border,
-                                  color: item['is_liked'] == true ? Colors.pinkAccent : Colors.white60, size: 18),
+                                  color: item['is_liked'] == true ? accent : Colors.white60, size: 18),
                               ),
                               Text('${item['like_count']}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
                             ]),
@@ -1882,7 +1895,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const CircleAvatar(radius: 20, backgroundColor: Colors.white24, child: Icon(Icons.person, size: 22, color: Colors.white)),
             const SizedBox(height: 10),
-            _ActionButton(icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, label: '$likeCount', color: liked ? Colors.pinkAccent : Colors.white, onTap: _toggleLike),
+            _ActionButton(icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, label: '$likeCount', color: liked ? accent : Colors.white, onTap: _toggleLike),
             const SizedBox(height: 9),
             _ActionButton(icon: Icons.mode_comment_rounded, label: '$commentCount', onTap: showComments),
             const SizedBox(height: 9),
@@ -1909,9 +1922,16 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
               Text(widget.video.user, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               const SizedBox(width: 10),
               OutlinedButton(
-                onPressed: _toggleFollow,
-                style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white70), padding: const EdgeInsets.symmetric(horizontal: 12), minimumSize: const Size(0, 30)),
-                child: Text(following ? 'تتابعه' : (followRequestSent ? 'تم إرسال الطلب' : 'متابعة')),
+                onPressed: actionBusy ? null : _toggleFollow,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: following || followRequestSent ? accent : Colors.white,
+                  side: BorderSide(color: following || followRequestSent ? accent : Colors.white70),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  minimumSize: const Size(0, 30),
+                ),
+                child: actionBusy
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                    : Text(following ? 'تتابعه' : (followRequestSent ? 'تم إرسال الطلب' : 'متابعة')), 
               ),
             ]),
             const SizedBox(height: 8),
