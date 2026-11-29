@@ -7406,38 +7406,102 @@ class _NotificationsPageState extends State<NotificationsPage> {
   );
 }
 
-class _ProfilePostList extends StatelessWidget {
+class _ProfilePostList extends StatefulWidget {
   const _ProfilePostList({required this.repostsOnly});
   final bool repostsOnly;
 
+  @override
+  State<_ProfilePostList> createState() => _ProfilePostListState();
+}
+
+class _ProfilePostListState extends State<_ProfilePostList> {
+  late Future<List<Map<String, dynamic>>> _posts;
+
+  @override
+  void initState() {
+    super.initState();
+    _posts = _load();
+  }
+
   Future<List<Map<String, dynamic>>> _load() async {
     final client = Supabase.instance.client;
-    final uid = client.auth.currentUser!.id;
-    if (repostsOnly) {
-      final reposts = await client.from('post_reposts').select('created_at, posts(id, caption, media_path, author_id)')
-        .eq('user_id', uid).order('created_at', ascending: false);
-      return reposts.where((x) => x['posts'] != null).map((x) => Map<String, dynamic>.from(x['posts'] as Map)).toList();
+    final uid = client.auth.currentUser?.id;
+    if (uid == null) return [];
+    if (widget.repostsOnly) {
+      final reposts = await client.from('post_reposts')
+          .select('created_at, posts(id, caption, media_path, author_id, is_pinned)')
+          .eq('user_id', uid).order('created_at', ascending: false);
+      return reposts.where((x) => x['posts'] != null)
+          .map((x) => Map<String, dynamic>.from(x['posts'] as Map)).toList();
     }
-    final rows = await client.from('posts').select('id, caption, media_path, author_id')
-      .eq('author_id', uid).order('created_at', ascending: false);
+    final rows = await client.from('posts')
+        .select('id, caption, media_path, author_id, is_pinned, created_at')
+        .eq('author_id', uid)
+        .order('is_pinned', ascending: false)
+        .order('created_at', ascending: false);
     return List<Map<String, dynamic>>.from(rows);
+  }
+
+  Future<void> _togglePin(Map<String, dynamic> post) async {
+    final pinned = post['is_pinned'] == true;
+    try {
+      await Supabase.instance.client.rpc('set_post_pinned', params: {
+        'p_post_id': post['id'],
+        'p_is_pinned': !pinned,
+      });
+      if (!mounted) return;
+      setState(() => _posts = _load());
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(pinned ? 'تم إلغاء تثبيت الفيديو' : 'تم تثبيت الفيديو في ملفك الشخصي 📌'),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      final message = e.toString().contains('at most three')
+          ? 'يمكنك تثبيت 3 فيديوهات كحد أقصى'
+          : 'تعذر تغيير التثبيت: $e';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    }
   }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<Map<String, dynamic>>>(
-    future: _load(),
+    future: _posts,
     builder: (context, snap) {
-      if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: accent));
+      if (snap.connectionState == ConnectionState.waiting) {
+        return const Center(child: CircularProgressIndicator(color: accent));
+      }
       if (snap.hasError) return Center(child: Text('تعذر تحميل القائمة: ${snap.error}'));
       final rows = snap.data ?? [];
-      if (rows.isEmpty) return Center(child: Text(repostsOnly ? 'ما عندك إعادات نشر بعد' : 'ما نشرت فيديوهات بعد', style: const TextStyle(color: Colors.white54)));
-      return ListView.separated(
-        padding: const EdgeInsets.all(12), itemCount: rows.length,
-        separatorBuilder: (_, __) => const Divider(color: Colors.white12),
-        itemBuilder: (context, i) => ListTile(
-          leading: const Icon(Icons.play_circle_outline, color: accent, size: 34),
-          title: Text((rows[i]['caption'] ?? 'فيديو بدون وصف').toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
-          subtitle: Text(repostsOnly ? 'أعدت نشره' : 'منشورك'),
+      if (rows.isEmpty) {
+        return Center(child: Text(
+          widget.repostsOnly ? 'ما عندك إعادات نشر بعد' : 'ما نشرت فيديوهات بعد',
+          style: const TextStyle(color: Colors.white54),
+        ));
+      }
+      return RefreshIndicator(
+        onRefresh: () async => setState(() => _posts = _load()),
+        child: ListView.separated(
+          padding: const EdgeInsets.all(12),
+          itemCount: rows.length,
+          separatorBuilder: (_, __) => const Divider(color: Colors.white12),
+          itemBuilder: (context, i) {
+            final post = rows[i];
+            final pinned = post['is_pinned'] == true;
+            return ListTile(
+              leading: Icon(pinned ? Icons.push_pin : Icons.play_circle_outline,
+                  color: accent, size: 30),
+              title: Text((post['caption'] ?? 'فيديو بدون وصف').toString(),
+                  maxLines: 2, overflow: TextOverflow.ellipsis),
+              subtitle: Text(pinned ? 'مثبّت في ملفك الشخصي' :
+                  (widget.repostsOnly ? 'أعدت نشره' : 'منشورك')),
+              trailing: widget.repostsOnly ? null : IconButton(
+                tooltip: pinned ? 'إلغاء التثبيت' : 'تثبيت الفيديو',
+                icon: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                    color: pinned ? accent : null),
+                onPressed: () => _togglePin(post),
+              ),
+            );
+          },
         ),
       );
     },
