@@ -10,13 +10,15 @@ void main() {
     );
   });
 
-  testWidgets('VEDORO authentication screen starts without a backend request',
-      (WidgetTester tester) async {
-    await tester.pumpWidget(const VedoroApp());
-    await tester.pump();
+  testWidgets(
+    'VEDORO authentication screen starts without a backend request',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(const VedoroApp());
+      await tester.pump();
 
-    expect(find.text('VEDORO'), findsOneWidget);
-    expect(find.text('البريد الإلكتروني'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      expect(find.text('VEDORO'), findsOneWidget);
+      expect(find.text('البريد الإلكتروني'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
