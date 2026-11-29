@@ -5301,7 +5301,7 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<Map<String, dynamic>> _loadProfile() async {
     final user = Supabase.instance.client.auth.currentUser!;
     final row = await Supabase.instance.client.from('profiles')
-      .select('username, display_name, bio, avatar_path, cover_path, is_private, is_verified, verification_status, last_username_change_at, last_display_name_change_at')
+      .select('username, display_name, bio, avatar_path, cover_path, is_private, is_verified, verification_status, last_username_change_at, last_display_name_change_at, birth_date, gender, country_code, country_name, age_safety_mode')
       .eq('id', user.id).maybeSingle();
     return row ?? {
       'username': user.userMetadata?['username'] ?? 'user',
@@ -5571,6 +5571,9 @@ class _ProfilePageState extends State<ProfilePage> {
     final username = TextEditingController(text: current['username']?.toString() ?? '');
     final displayName = TextEditingController(text: current['display_name']?.toString() ?? '');
     final bio = TextEditingController(text: current['bio']?.toString() ?? '');
+    final birth = TextEditingController(text: current['birth_date']?.toString() ?? '');
+    String? gender = current['gender']?.toString();
+    final country = (current['country_name'] ?? 'غير محدد').toString();
     final lastUsernameChange = DateTime.tryParse(current['last_username_change_at']?.toString() ?? '');
     final lastDisplayNameChange = DateTime.tryParse(current['last_display_name_change_at']?.toString() ?? '');
     final usernameAvailableAt = lastUsernameChange?.add(const Duration(days: 30));
@@ -5579,73 +5582,68 @@ class _ProfilePageState extends State<ProfilePage> {
     final usernameLocked = usernameAvailableAt != null && now.isBefore(usernameAvailableAt);
     final displayNameLocked = displayNameAvailableAt != null && now.isBefore(displayNameAvailableAt);
     String cooldownText(DateTime? availableAt, int intervalDays) {
-      if (availableAt == null || !now.isBefore(availableAt)) {
-        return 'يمكن التغيير مرة كل $intervalDays يوم';
-      }
+      if (availableAt == null || !now.isBefore(availableAt)) return 'يمكن التغيير مرة كل $intervalDays يوم';
       final remainingDays = (availableAt.difference(now).inHours / 24).ceil();
       return 'يمكن التغيير بعد $remainingDays يوم';
     }
     final formKey = GlobalKey<FormState>();
-    final save = await showModalBottomSheet<bool>(
-      context: context, isScrollControlled: true, backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => SafeArea(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(18, 18, 18, MediaQuery.of(ctx).viewInsets.bottom + 18),
-          child: Form(key: formKey, child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              const Icon(Icons.edit_rounded, color: accent, size: 17),
-              const SizedBox(width: 6),
-              const Text('تعديل الملف الشخصي', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-            ]),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: username,
-              enabled: !usernameLocked,
-              decoration: InputDecoration(
-                labelText: 'اسم المستخدم',
-                helperText: cooldownText(usernameAvailableAt, 30),
-              ),
-              textDirection: TextDirection.ltr,
-              validator: (v) {
-                final value = (v ?? '').trim().toLowerCase();
-                if (value.length < 3 || value.length > 20) return 'اسم المستخدم يجب أن يكون من 3 إلى 20 حرفاً';
-                if (!RegExp(r'^[a-z0-9_]+$').hasMatch(value)) return 'استخدم أحرفاً إنجليزية وأرقاماً وشرطة سفلية فقط';
-                return null;
-              },
-            ),
-            TextFormField(
-              controller: displayName,
-              enabled: !displayNameLocked,
-              maxLength: 40,
-              decoration: InputDecoration(
-                labelText: 'الاسم الظاهر',
-                helperText: cooldownText(displayNameAvailableAt, 7),
-              ),
-              validator: (v) {
-                final value = (v ?? '').trim();
-                if (value.length < 2) return 'الاسم الظاهر قصير جداً';
-                if (value.length > 40) return 'الاسم الظاهر طويل جداً';
-                return null;
-              },
-            ),
-            TextFormField(controller: bio, maxLength: 160, maxLines: 3, decoration: const InputDecoration(labelText: 'نبذة عنك')),
+    final save = await Navigator.push<Map<String, dynamic>>(context,
+      MaterialPageRoute(builder: (_) => Scaffold(
+        appBar: AppBar(title: const Text('تعديل الملف الشخصي')),
+        body: SafeArea(child: Form(key: formKey, child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            Center(child: CircleAvatar(radius: 34, backgroundColor: accent.withValues(alpha: .14),
+              child: const Icon(Icons.person_outline_rounded, color: accent, size: 34))),
+            const SizedBox(height: 22),
+            TextFormField(controller: displayName, enabled: !displayNameLocked, maxLength: 40,
+              decoration: InputDecoration(labelText: 'الاسم', helperText: cooldownText(displayNameAvailableAt, 7)),
+              validator: (v) { final x=(v??'').trim(); if(x.length<2||x.length>40) return 'الاسم من حرفين إلى 40 حرفاً'; return null; }),
             const SizedBox(height: 12),
-            FilledButton(onPressed: () {
-              if (formKey.currentState!.validate()) Navigator.pop(ctx, true);
-            }, style: FilledButton.styleFrom(backgroundColor: accent, minimumSize: const Size.fromHeight(46)), child: const Text('حفظ التغييرات')),
-          ])),
-        ),
-      )),
-    );
-    if (save == true) {
+            TextFormField(controller: username, enabled: !usernameLocked, textDirection: TextDirection.ltr,
+              decoration: InputDecoration(labelText: 'اسم المستخدم', helperText: cooldownText(usernameAvailableAt, 30)),
+              validator: (v) { final x=(v??'').trim().toLowerCase(); if(x.length<3||x.length>20) return 'اسم المستخدم من 3 إلى 20 حرفاً'; if(!RegExp(r'^[a-z0-9_]+$').hasMatch(x)) return 'استخدم الإنجليزية والأرقام والشرطة السفلية فقط'; return null; }),
+            const SizedBox(height: 12),
+            TextFormField(controller: birth, readOnly: true,
+              decoration: const InputDecoration(labelText: 'تاريخ الميلاد', prefixIcon: Icon(Icons.calendar_month_rounded)),
+              onTap: () async {
+                final parsed = DateTime.tryParse(birth.text);
+                final picked = await showDatePicker(context: context,
+                  initialDate: parsed ?? DateTime(2000,1,1), firstDate: DateTime(1900),
+                  lastDate: DateTime.now(), helpText: 'اختر تاريخ ميلادك');
+                if (picked != null) birth.text = '${picked.year.toString().padLeft(4,'0')}-${picked.month.toString().padLeft(2,'0')}-${picked.day.toString().padLeft(2,'0')}';
+              }),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(value: gender,
+              decoration: const InputDecoration(labelText: 'الجنس', prefixIcon: Icon(Icons.person_outline)),
+              items: const [
+                DropdownMenuItem(value: 'male', child: Text('ذكر')),
+                DropdownMenuItem(value: 'female', child: Text('أنثى')),
+                DropdownMenuItem(value: 'prefer_not_to_say', child: Text('أفضل عدم الإفصاح')),
+              ], onChanged: (v) => gender = v),
+            const SizedBox(height: 12),
+            InputDecorator(decoration: const InputDecoration(labelText: 'البلد المسجل', prefixIcon: Icon(Icons.public_rounded),
+              helperText: 'يُحدَّد عبر التحقق من الموقع ولا يمكن تغييره يدوياً هنا'),
+              child: Align(alignment: Alignment.centerRight, child: Text(country))),
+            const SizedBox(height: 12),
+            TextFormField(controller: bio, maxLength: 160, maxLines: 3,
+              decoration: const InputDecoration(labelText: 'نبذة عنك', alignLabelWithHint: true)),
+            const SizedBox(height: 22),
+            FilledButton(
+              onPressed: () { if (formKey.currentState!.validate() && birth.text.trim().isNotEmpty) Navigator.pop(context, {
+                'username': username.text.trim().toLowerCase(), 'display_name': displayName.text.trim(),
+                'bio': bio.text.trim(), 'birth_date': birth.text.trim(), 'gender': gender,
+              }); },
+              style: FilledButton.styleFrom(backgroundColor: accent, minimumSize: const Size.fromHeight(50)),
+              child: const Text('حفظ التغييرات')),
+          ],
+        ))),
+      )));
+    if (save != null) {
       setState(() => _editing = true);
       try {
-        final normalizedUsername = username.text.trim().toLowerCase();
         await Supabase.instance.client.from('profiles').update({
-          'username': normalizedUsername,
-          'display_name': displayName.text.trim(),
-          'bio': bio.text.trim(),
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
+          ...save, 'updated_at': DateTime.now().toUtc().toIso8601String(),
         }).eq('id', Supabase.instance.client.auth.currentUser!.id);
         if (mounted) {
           setState(() => _profile = _loadProfile());
@@ -5658,17 +5656,14 @@ class _ProfilePageState extends State<ProfilePage> {
               ? 'ما تگدر تغيّر اليوزر إلا بعد مرور 30 يوم على آخر تغيير.'
               : errorText.contains('display_name_change_cooldown')
                   ? 'ما تگدر تغيّر الاسم الظاهر إلا بعد مرور 7 أيام على آخر تغيير.'
-                  : errorText.contains('profiles_username_normalized_unique_idx') ||
-                          errorText.contains('23505')
+                  : errorText.contains('profiles_username_normalized_unique_idx') || errorText.contains('23505')
                       ? 'اسم المستخدم محجوز بالفعل، اختَر اسماً آخر.'
                       : 'تعذر تحديث الملف: $e';
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
         }
-      } finally {
-        if (mounted) setState(() => _editing = false);
-      }
+      } finally { if (mounted) setState(() => _editing = false); }
     }
-    username.dispose(); displayName.dispose(); bio.dispose();
+    username.dispose(); displayName.dispose(); bio.dispose(); birth.dispose();
   }
   Future<Map<String, int>> _loadStats() async {
     final client = Supabase.instance.client;
