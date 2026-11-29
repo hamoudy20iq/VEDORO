@@ -1536,20 +1536,20 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
         if (showControls && ready && !controller!.value.isPlaying)
           const Center(child: Icon(Icons.play_arrow_rounded, size: 78, color: Colors.white)),
         Positioned(
-          right: 12, bottom: 24,
-          child: Column(children: [
-            const CircleAvatar(radius: 24, backgroundColor: Colors.white24, child: Icon(Icons.person, color: Colors.white)),
-            const SizedBox(height: 22),
+          right: 8, bottom: 18,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const CircleAvatar(radius: 20, backgroundColor: Colors.white24, child: Icon(Icons.person, size: 22, color: Colors.white)),
+            const SizedBox(height: 10),
             _ActionButton(icon: liked ? Icons.favorite : Icons.favorite_border, label: '$likeCount', color: liked ? Colors.pinkAccent : Colors.white, onTap: _toggleLike),
-            const SizedBox(height: 20),
+            const SizedBox(height: 9),
             _ActionButton(icon: Icons.mode_comment_outlined, label: '$commentCount', onTap: showComments),
-            const SizedBox(height: 20),
+            const SizedBox(height: 9),
             _ActionButton(icon: saved ? Icons.bookmark : Icons.bookmark_border, label: saved ? 'محفوظ' : 'حفظ', color: saved ? accent : Colors.white, onTap: _toggleSaved),
-            const SizedBox(height: 20),
+            const SizedBox(height: 9),
             _ActionButton(icon: Icons.share_outlined, label: 'مشاركة', onTap: _showShareOptions),
-            const SizedBox(height: 20),
+            const SizedBox(height: 9),
             _ActionButton(icon: Icons.music_note_rounded, label: 'الصوت', onTap: _openAudioDetails, onLongPress: _toggleMute),
-            const SizedBox(height: 18),
+            const SizedBox(height: 9),
             _ActionButton(icon: Icons.speed, label: '${playbackSpeed}x', onTap: _showPlaybackSpeed),
           ]),
         ),
@@ -1691,12 +1691,12 @@ class _ActionButtonState extends State<_ActionButton> {
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.all(7),
+          padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(color: _pressed ? widget.color.withValues(alpha: .18) : Colors.transparent, shape: BoxShape.circle),
-          child: Icon(widget.icon, size: 31, color: widget.color, shadows: const [Shadow(color: Colors.black54, blurRadius: 8)]),
+          child: Icon(widget.icon, size: 27, color: widget.color, shadows: const [Shadow(color: Colors.black54, blurRadius: 8)]),
         ),
-        const SizedBox(height: 3),
-        Text(widget.label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, shadows: [Shadow(color: Colors.black, blurRadius: 5)])),
+        const SizedBox(height: 2),
+        Text(widget.label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, shadows: [Shadow(color: Colors.black, blurRadius: 5)])),
       ]),
     ),
   );
