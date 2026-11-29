@@ -3548,8 +3548,34 @@ class MessagesPage extends StatefulWidget {
 }
 class _MessagesPageState extends State<MessagesPage> {
   late Future<List<Map<String, dynamic>>> _chats;
+  RealtimeChannel? _membershipChannel;
   @override
-  void initState() { super.initState(); _chats = _loadChats(); }
+  void initState() {
+    super.initState();
+    _chats = _loadChats();
+    final uid = Supabase.instance.client.auth.currentUser?.id;
+    if (uid != null) {
+      _membershipChannel = Supabase.instance.client
+        .channel('my-conversations-$uid')
+        ..onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'conversation_members',
+          filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
+          callback: (_) {
+            if (mounted) setState(() => _chats = _loadChats());
+          },
+        )
+        ..subscribe();
+    }
+  }
+  @override
+  void dispose() {
+    if (_membershipChannel != null) {
+      Supabase.instance.client.removeChannel(_membershipChannel!);
+    }
+    super.dispose();
+  }
 
   Future<List<Map<String, dynamic>>> _loadChats() async {
     final client = Supabase.instance.client;
@@ -3569,16 +3595,20 @@ class _MessagesPageState extends State<MessagesPage> {
           'body': 'ابدأ المحادثة',
         }
     };
-    final messages = await client.from('messages')
-      .select('conversation_id, body, sender_id, created_at')
-      .inFilter('conversation_id', ids).order('created_at', ascending: false).limit(100);
-    for (final row in messages) {
-      final chat = latest[row['conversation_id'].toString()];
-      if (chat != null && chat['body'] == 'ابدأ المحادثة') {
-        chat['body'] = row['body'];
-        chat['sender_id'] = row['sender_id'];
-        chat['created_at'] = row['created_at'];
+    try {
+      final messages = await client.from('messages')
+        .select('conversation_id, body, sender_id, created_at')
+        .inFilter('conversation_id', ids).order('created_at', ascending: false).limit(100);
+      for (final row in messages) {
+        final chat = latest[row['conversation_id'].toString()];
+        if (chat != null && chat['body'] == 'ابدأ المحادثة') {
+          chat['body'] = row['body'];
+          chat['sender_id'] = row['sender_id'];
+          chat['created_at'] = row['created_at'];
+        }
       }
+    } catch (_) {
+      // Keep the conversation list available even if preview loading fails.
     }
     return latest.values.toList();
   }
@@ -3705,6 +3735,7 @@ class _MessagesPageState extends State<MessagesPage> {
     Padding(padding: const EdgeInsets.fromLTRB(20, 18, 16, 10), child: Row(children: [
       Expanded(child: Text(_section == 0 ? 'الرسائل' : 'اكتشف', style: const TextStyle(fontSize: 27, fontWeight: FontWeight.bold))),
       if (_section == 0) ...[
+        IconButton(onPressed: () => setState(() => _chats = _loadChats()), icon: const Icon(Icons.refresh_rounded), tooltip: 'تحديث المحادثات'),
         IconButton(onPressed: _newGroup, icon: const Icon(Icons.group_add_outlined, color: accent), tooltip: 'إنشاء مجموعة'),
         IconButton(onPressed: _newChat, icon: const Icon(Icons.edit_square, color: accent), tooltip: 'محادثة جديدة'),
       ],
