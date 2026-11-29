@@ -4802,7 +4802,12 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
       .select('id, username, display_name, bio, avatar_path, cover_path, is_private, is_verified, show_profile_views')
       .eq('id', widget.userId).single();
     if (profile['show_profile_views'] != false) {
-      await client.from('profile_views').insert({'profile_id': widget.userId, 'viewer_id': viewer.id});
+      try {
+        await client.from('profile_views').insert({'profile_id': widget.userId, 'viewer_id': viewer.id});
+      } on PostgrestException catch (e) {
+        // A repeat visit on the same UTC day is intentionally counted only once.
+        if (e.code != '23505') rethrow;
+      }
     }
     final follows = await client.from('follows').select('follower_id')
       .eq('follower_id', viewer.id).eq('followed_id', widget.userId);
