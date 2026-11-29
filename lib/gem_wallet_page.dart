@@ -93,7 +93,13 @@ class _GemWalletPageState extends State<GemWalletPage> {
         builder: (sheetContext, refreshSheet) {
           final customCount = int.tryParse(customGemsController.text.trim()) ?? 0;
           final gems = customSelected ? customCount : (selectedGems ?? 0);
-          final package = packages.where((p) => p['gems'] == selectedGems).firstOrNull;
+          Map<String, int>? package;
+          for (final item in packages) {
+            if (item['gems'] == selectedGems) {
+              package = item;
+              break;
+            }
+          }
           final amount = customSelected ? customCount * 22 : (package?['price'] ?? 0);
           final valid = gems > 0 && gems <= 10000000 && amount > 0;
 
