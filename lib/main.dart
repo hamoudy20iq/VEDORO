@@ -2771,6 +2771,13 @@ class _StoryTrayState extends State<StoryTray> {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(children: [
               const Expanded(child: Text('القصص', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
+              IconButton(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const StoryArchivePage(),
+                )),
+                tooltip: 'أرشيف القصص',
+                icon: const Icon(Icons.archive_outlined, color: accent, size: 20),
+              ),
               IconButton(onPressed: _manageCloseFriends, tooltip: 'الأصدقاء المفضلون', icon: const Icon(Icons.people_alt_outlined, color: Colors.green, size: 20)),
             ]),
           ),
@@ -6860,6 +6867,97 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
   }
+}
+
+
+class StoryArchivePage extends StatefulWidget {
+  const StoryArchivePage({super.key});
+
+  @override
+  State<StoryArchivePage> createState() => _StoryArchivePageState();
+}
+
+class _StoryArchivePageState extends State<StoryArchivePage> {
+  late Future<List<Map<String, dynamic>>> _archive;
+
+  @override
+  void initState() {
+    super.initState();
+    _archive = _loadArchive();
+  }
+
+  Future<List<Map<String, dynamic>>> _loadArchive() async {
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser?.id;
+    if (uid == null) return [];
+    final rows = await client.from('stories')
+        .select('id, media_path, media_type, caption, created_at, expires_at')
+        .eq('user_id', uid)
+        .order('created_at', ascending: false)
+        .limit(200);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('أرشيف القصص')),
+    body: FutureBuilder<List<Map<String, dynamic>>>(
+      future: _archive,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator(color: accent));
+        }
+        if (snapshot.hasError) {
+          return Center(child: Text('تعذر تحميل الأرشيف: ${snapshot.error}'));
+        }
+        final stories = snapshot.data ?? [];
+        if (stories.isEmpty) {
+          return const Center(child: Text('لا توجد قصص محفوظة في الأرشيف بعد'));
+        }
+        return RefreshIndicator(
+          onRefresh: () async => setState(() => _archive = _loadArchive()),
+          child: ListView.separated(
+            padding: const EdgeInsets.all(12),
+            itemCount: stories.length,
+            separatorBuilder: (_, __) => const Divider(color: Colors.white12),
+            itemBuilder: (context, index) {
+              final story = stories[index];
+              final path = story['media_path']?.toString() ?? '';
+              final isVideo = story['media_type']?.toString().startsWith('video') == true;
+              final url = path.isEmpty ? null : Supabase.instance.client.storage
+                  .from('vedoro-stories').getPublicUrl(path);
+              final expires = DateTime.tryParse(story['expires_at']?.toString() ?? '');
+              final isExpired = expires != null && expires.isBefore(DateTime.now());
+              return ListTile(
+                leading: url == null ? const Icon(Icons.broken_image_outlined) :
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: SizedBox(width: 54, height: 54,
+                      child: isVideo
+                        ? const ColoredBox(color: Colors.black26,
+                            child: Icon(Icons.play_circle_outline, color: Colors.white))
+                        : Image.network(url, fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined)),
+                    ),
+                  ),
+                title: Text((story['caption'] ?? 'قصة بدون وصف').toString(),
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(isExpired ? 'انتهت مدة القصة' : 'قصة نشطة'),
+                trailing: Text(
+                  DateTime.tryParse(story['created_at']?.toString() ?? '')?.toLocal()
+                      .toString().split('.').first ?? '',
+                  style: const TextStyle(fontSize: 10, color: Colors.white54),
+                ),
+                onTap: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => StoryViewerPage(stories: [story]),
+                )),
+              );
+            },
+          ),
+        );
+      },
+    ),
+  );
 }
 
 class StoryHiddenUsersPage extends StatefulWidget {
