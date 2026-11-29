@@ -4995,8 +4995,8 @@ class _ProfilePageState extends State<ProfilePage> {
               padding: const EdgeInsets.symmetric(vertical: 7),
               child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                 _ProfileStat(value: '${stats['videos']}', label: 'فيديو'),
-                _ProfileStat(value: '${stats['followers']}', label: 'متابعون'),
-                _ProfileStat(value: '${stats['following']}', label: 'يتابع'),
+                InkWell(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FollowListPage(userId: Supabase.instance.client.auth.currentUser!.id, showFollowers: true))), child: _ProfileStat(value: '${stats['followers']}', label: 'متابعون')),
+                InkWell(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FollowListPage(userId: Supabase.instance.client.auth.currentUser!.id, showFollowers: false))), child: _ProfileStat(value: '${stats['following']}', label: 'يتابع')),
                 _ProfileStat(value: '${stats['likes'] ?? 0}', label: 'إعجابات'),
               ]),
             );
@@ -5159,6 +5159,8 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _loading = true;
   bool _saving = false;
   bool _isPrivate = false;
+  bool _hideFollowers = false;
+  bool _hideFollowing = false;
 
   @override
   void initState() {
@@ -5171,8 +5173,8 @@ class _SettingsPageState extends State<SettingsPage> {
       final uid = Supabase.instance.client.auth.currentUser?.id;
       if (uid == null) return;
       final row = await Supabase.instance.client.from('profiles')
-          .select('is_private').eq('id', uid).maybeSingle();
-      if (mounted) setState(() => _isPrivate = row?['is_private'] == true);
+          .select('is_private, hide_followers, hide_following').eq('id', uid).maybeSingle();
+      if (mounted) setState(() { _isPrivate = row?['is_private'] == true; _hideFollowers = row?['hide_followers'] == true; _hideFollowing = row?['hide_following'] == true; });
     } catch (_) {
       if (mounted) _showMessage('تعذر تحميل إعداد الخصوصية');
     } finally {
@@ -5201,6 +5203,23 @@ class _SettingsPageState extends State<SettingsPage> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _setFollowVisibility({bool? followers, bool? following}) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      if (uid == null) throw Exception('انتهت جلسة الحساب');
+      final values = <String, dynamic>{};
+      if (followers != null) values['hide_followers'] = followers;
+      if (following != null) values['hide_following'] = following;
+      await Supabase.instance.client.from('profiles').update(values).eq('id', uid);
+      if (!mounted) return;
+      setState(() { if (followers != null) _hideFollowers = followers; if (following != null) _hideFollowing = following; });
+      _showMessage('تم حفظ إعدادات إخفاء القوائم');
+    } catch (e) { if (mounted) _showMessage('تعذر حفظ الإعداد: $e'); }
+    finally { if (mounted) setState(() => _saving = false); }
   }
 
   Future<void> _chooseTheme(ThemeMode mode) async {
@@ -5368,28 +5387,19 @@ class _SettingsPageState extends State<SettingsPage> {
             onChanged: _loading || _saving ? null : _setPrivate,
             activeColor: accent,
           ),
-          StreamBuilder<List<Map<String, dynamic>>>(
-            stream: Supabase.instance.client.from('follow_requests')
-              .stream(primaryKey: ['id'])
-              .eq('target_id', user!.id)
-              .eq('status', 'pending'),
-            builder: (context, snapshot) {
-              final count = snapshot.data?.length ?? 0;
-              return _settingTile(
-                icon: Icons.person_add_alt_1_rounded, title: appText(context, 'follow_requests'),
-                subtitle: count == 0 ? 'مراجعة طلبات الأشخاص لمتابعة حسابك الخاص' : 'لديك $count طلب متابعة بانتظار المراجعة',
-                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (count > 0) Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(12)),
-                    child: Text('$count', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
-                  ),
-                  const SizedBox(width: 8),
-                  const Icon(Icons.chevron_left_rounded, color: Colors.white38),
-                ]),
-                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FollowRequestsPage())),
-              );
-            },
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+            secondary: const Icon(Icons.visibility_off_outlined, color: accent),
+            title: const Text('إخفاء قائمة المتابعين'),
+            subtitle: const Text('منع الآخرين من رؤية الأشخاص الذين يتابعونك'),
+            value: _hideFollowers, onChanged: _loading || _saving ? null : (v) => _setFollowVisibility(followers: v),
+          ),
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+            secondary: const Icon(Icons.person_off_outlined, color: accent),
+            title: const Text('إخفاء قائمة الذين أتابعهم'),
+            subtitle: const Text('منع الآخرين من رؤية الحسابات التي تتابعها'),
+            value: _hideFollowing, onChanged: _loading || _saving ? null : (v) => _setFollowVisibility(following: v),
           ),
           _settingTile(
             icon: Icons.block_rounded, title: appText(context, 'blocked'),
@@ -5454,6 +5464,51 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
   }
+}
+
+class FollowListPage extends StatefulWidget {
+  const FollowListPage({super.key, required this.userId, required this.showFollowers});
+  final String userId;
+  final bool showFollowers;
+  @override
+  State<FollowListPage> createState() => _FollowListPageState();
+}
+class _FollowListPageState extends State<FollowListPage> {
+  late Future<List<Map<String, dynamic>>> _future;
+  bool _hidden = false;
+  @override
+  void initState() { super.initState(); _future = _load(); }
+  Future<List<Map<String, dynamic>>> _load() async {
+    final client = Supabase.instance.client;
+    final me = client.auth.currentUser?.id;
+    final target = await client.from('profiles').select('hide_followers, hide_following')
+      .eq('id', widget.userId).maybeSingle();
+    _hidden = me != widget.userId && (widget.showFollowers
+      ? target?['hide_followers'] == true : target?['hide_following'] == true);
+    if (_hidden) return [];
+    final rows = widget.showFollowers
+      ? await client.from('follows').select('follower_id').eq('followed_id', widget.userId)
+      : await client.from('follows').select('followed_id').eq('follower_id', widget.userId);
+    if (rows.isEmpty) return [];
+    final ids = rows.map((r) => (widget.showFollowers ? r['follower_id'] : r['followed_id']).toString()).toList();
+    final profiles = await client.from('profiles').select('id, username, display_name, avatar_path').inFilter('id', ids);
+    return profiles.map((p) => Map<String,dynamic>.from(p)).toList();
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.showFollowers ? 'المتابعون' : 'يتابع')),
+    body: FutureBuilder<List<Map<String,dynamic>>>(future: _future, builder: (context,snapshot) {
+      if(snapshot.connectionState == ConnectionState.waiting) return const Center(child:CircularProgressIndicator(color:accent));
+      if(snapshot.hasError) return Center(child:Text('تعذر تحميل القائمة: ${snapshot.error}'));
+      if(_hidden) return const Center(child:Text('صاحب الحساب أخفى هذه القائمة'));
+      final rows=snapshot.data ?? [];
+      if(rows.isEmpty) return const Center(child:Text('لا توجد حسابات لعرضها حالياً'));
+      return ListView.builder(itemCount:rows.length,itemBuilder:(context,i) {
+        final p=rows[i]; final name=(p['display_name'] ?? p['username'] ?? 'مستخدم').toString();
+        return ListTile(leading: const CircleAvatar(child:Icon(Icons.person_outline)), title:Text(name), subtitle:Text('@${p['username'] ?? ''}'));
+      });
+    }),
+  );
 }
 
 class FollowRequestsPage extends StatefulWidget {
@@ -5801,10 +5856,19 @@ class _NotificationsPageState extends State<NotificationsPage> {
               ),
               title: Text(row['message']?.toString() ?? 'لديك إشعار جديد'),
               subtitle: Text(row['created_at']?.toString().replaceFirst('T', ' ').split('.').first ?? ''),
-              trailing: read ? null : Container(
-                width: 9, height: 9,
-                decoration: const BoxDecoration(color: accent, shape: BoxShape.circle),
-              ),
+              trailing: type == 'follow'
+                ? TextButton(onPressed: () async {
+                    final actor = row['actor_id']?.toString();
+                    final me = Supabase.instance.client.auth.currentUser?.id;
+                    if (actor == null || me == null || actor == me) return;
+                    try {
+                      final existing = await Supabase.instance.client.from('follows').select('follower_id')
+                        .eq('follower_id', me).eq('followed_id', actor).maybeSingle();
+                      if (existing == null) await Supabase.instance.client.from('follows').insert({'follower_id': me, 'followed_id': actor});
+                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تمت متابعة هذا المستخدم')));
+                    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذرت المتابعة: $e'))); }
+                  }, child: const Text('متابعة بالمثل'))
+                : (read ? null : Container(width: 9, height: 9, decoration: const BoxDecoration(color: accent, shape: BoxShape.circle))),
               tileColor: read ? null : accent.withValues(alpha: .06),
               onTap: () async {
                 await _markRead(row['id'].toString());
