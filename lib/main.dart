@@ -3908,41 +3908,115 @@ class _MessagesPageState extends State<MessagesPage> {
 
   @override
   Widget build(BuildContext context) => SafeArea(child: Column(children: [
-    Padding(padding: const EdgeInsets.fromLTRB(20, 18, 16, 10), child: Row(children: [
-      const Expanded(child: Text('الرسائل', style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold))),
-        IconButton(
+    Padding(
+      padding: const EdgeInsets.fromLTRB(18, 14, 14, 12),
+      child: Row(children: [
+        const Expanded(child: Text('الرسائل', style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold))),
+        IconButton.filledTonal(
           tooltip: 'BOS HNAW',
           onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BoshnawPage())),
           icon: const Icon(Icons.camera_alt_rounded, color: accent),
         ),
-        IconButton(onPressed: _newGroup, icon: const Icon(Icons.group_add_outlined, color: accent), tooltip: 'إنشاء مجموعة'),
-        IconButton(onPressed: _newChat, icon: const Icon(Icons.edit_square, color: accent), tooltip: 'محادثة جديدة'),
-      ])),
-    const Padding(padding: EdgeInsets.fromLTRB(12, 0, 12, 6), child: StoryTray()),
+        const SizedBox(width: 8),
+        PopupMenuButton<String>(
+          tooltip: 'إنشاء',
+          onSelected: (value) {
+            if (value == 'chat') _newChat();
+            if (value == 'group') _newGroup();
+          },
+          icon: const Icon(Icons.edit_square_rounded, color: accent),
+          itemBuilder: (context) => const [
+            PopupMenuItem(value: 'chat', child: Row(children: [
+              Icon(Icons.person_add_alt_1_rounded, size: 20), SizedBox(width: 10), Text('محادثة جديدة'),
+            ])),
+            PopupMenuItem(value: 'group', child: Row(children: [
+              Icon(Icons.groups_rounded, size: 20), SizedBox(width: 10), Text('إنشاء مجموعة'),
+            ])),
+          ],
+        ),
+      ]),
+    ),
+    const Padding(padding: EdgeInsets.fromLTRB(12, 0, 12, 10), child: StoryTray()),
+    const Padding(
+      padding: EdgeInsets.symmetric(horizontal: 18),
+      child: Divider(color: Colors.white10, height: 1),
+    ),
     Expanded(
       child: FutureBuilder<List<Map<String, dynamic>>>(
-            future: _chats,
-            builder: (context, snap) {
-              if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: accent));
-              if (snap.hasError) return Center(child: Text('تعذر تحميل المحادثات: ${snap.error}'));
-              final chats = snap.data ?? [];
-              if (chats.isEmpty) return const Center(child: Text('ما عندك محادثات بعد. اضغط زر القلم لبدء محادثة.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)));
-              return ListView.separated(
-                itemCount: chats.length, separatorBuilder: (_, __) => const Divider(color: Colors.white12),
-                itemBuilder: (context, i) {
-                  final item = chats[i];
-                  return ListTile(
-                    leading: const VedoroAvatar(radius: 23),
-                    title: Text(item['is_group'] == true ? (item['name'] ?? 'مجموعة VEDORO').toString() : 'محادثة VEDORO'),
-                    subtitle: Text((item['body'] ?? 'ابدأ المحادثة').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(
-                      conversationId: item['conversation_id'].toString(), title: item['is_group'] == true ? (item['name'] ?? 'مجموعة').toString() : 'محادثة',
-                    ))).then((_) { if (mounted) setState(() => _chats = _loadChats()); }),
-                  );
-                },
+        future: _chats,
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator(color: accent));
+          }
+          if (snap.hasError) {
+            return Center(child: Text('تعذر تحميل المحادثات: ${snap.error}'));
+          }
+          final chats = snap.data ?? [];
+          if (chats.isEmpty) {
+            return Center(child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: 76, height: 76,
+                  decoration: BoxDecoration(color: accent.withValues(alpha: .12), shape: BoxShape.circle),
+                  child: const Icon(Icons.chat_bubble_outline_rounded, size: 36, color: accent),
+                ),
+                const SizedBox(height: 16),
+                const Text('ابدأ محادثتك الأولى', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 7),
+                const Text('تواصل مع أصدقائك برسالة خاصة أو أنشئ مجموعة', textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white54, height: 1.5)),
+                const SizedBox(height: 18),
+                FilledButton.icon(
+                  onPressed: _newChat,
+                  icon: const Icon(Icons.edit_rounded, size: 18),
+                  label: const Text('محادثة جديدة'),
+                  style: FilledButton.styleFrom(backgroundColor: accent),
+                ),
+              ]),
+            ));
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
+            itemCount: chats.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 7),
+            itemBuilder: (context, i) {
+              final item = chats[i];
+              final isGroup = item['is_group'] == true;
+              final title = isGroup ? (item['name'] ?? 'مجموعة VEDORO').toString() : 'محادثة VEDORO';
+              return Material(
+                color: Colors.white.withValues(alpha: .035),
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(
+                    conversationId: item['conversation_id'].toString(),
+                    title: isGroup ? (item['name'] ?? 'مجموعة').toString() : 'محادثة',
+                  ))).then((_) { if (mounted) setState(() => _chats = _loadChats()); }),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                    child: Row(children: [
+                      isGroup
+                        ? CircleAvatar(radius: 25, backgroundColor: accent.withValues(alpha: .18),
+                            child: const Icon(Icons.groups_rounded, color: accent))
+                        : const VedoroAvatar(radius: 25),
+                      const SizedBox(width: 12),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 5),
+                        Text((item['body'] ?? 'ابدأ المحادثة').toString(),
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, color: Colors.white54)),
+                      ])),
+                      const Icon(Icons.chevron_left_rounded, color: Colors.white38),
+                    ]),
+                  ),
+                ),
               );
             },
-          ),
+          );
+        },
+      ),
     ),
   ]));
 }
