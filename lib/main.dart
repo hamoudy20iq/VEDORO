@@ -5237,7 +5237,6 @@ class _PublicProfileVideosState extends State<_PublicProfileVideos> {
       .select('id, author_id, caption, media_path, thumbnail_path, audio_source_post_id')
       .eq('author_id', widget.userId)
       .eq('moderation_status', 'approved')
-      .eq('visibility', 'public')
       .order('created_at', ascending: false).limit(60);
     final result = <DemoVideo>[];
     for (final row in rows) {
