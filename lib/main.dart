@@ -6491,6 +6491,8 @@ class _SettingsPageState extends State<SettingsPage> {
             MapEntry('everyone','الجميع'), MapEntry('followers','المتابعون فقط'), MapEntry('none','لا أحد')])),
       if (_matches('الكلمات المخفية إخفاء الكلمات'))
         _settingTile(icon: Icons.filter_alt_outlined, title: 'الكلمات المخفية', subtitle: 'إخفاء التعليقات التي تحتوي كلمات تختارها', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HiddenWordsPage()))),
+      if (_matches('الكلمات المخفية إخفاء الكلمات'))
+        _settingTile(icon: Icons.filter_alt_outlined, title: 'الكلمات المخفية', subtitle: 'إخفاء التعليقات التي تحتوي كلمات تختارها', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HiddenWordsPage()))),
       if (_matches('الرسائل مراسلتك'))
         _settingTile(icon: Icons.mail_outline_rounded, title: 'من يستطيع مراسلتك؟',
           subtitle: {'everyone':'الجميع','following':'الحسابات التي تتابعها فقط','none':'لا أحد'}[_messagesPermission]!,
@@ -7057,6 +7059,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
     'follow_rejected' => Icons.person_remove_alt_1_rounded,
     'like' => Icons.favorite,
     'comment' => Icons.mode_comment_outlined,
+    'security' => Icons.shield_outlined,
     _ => Icons.notifications,
   };
 
@@ -7065,6 +7068,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
     'follow_accepted' => Colors.greenAccent,
     'follow_rejected' => Colors.redAccent,
     'like' => Colors.pinkAccent,
+    'security' => Colors.orangeAccent,
     _ => accent,
   };
 
