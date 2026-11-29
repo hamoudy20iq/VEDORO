@@ -107,6 +107,12 @@ class _AuthScreenState extends State<AuthScreen> {
     if (value.contains('email not confirmed')) {
       return 'لازم تأكد بريدك الإلكتروني أولاً.';
     }
+    if (value.contains('unsupported phone provider') || value.contains('phone provider is not enabled')) {
+      return 'تسجيل الهاتف غير مفعّل حالياً في إعدادات خادم VEDORO. استخدم البريد مؤقتاً إلى أن نفعّل مزوّد SMS.';
+    }
+    if (value.contains('provider is not enabled') || value.contains('unsupported provider')) {
+      return 'مزود تسجيل الدخول غير مفعّل في Supabase بعد. يلزم إعداد Google أو Facebook من لوحة المصادقة.';
+    }
     if (value.contains('password')) {
       return 'كلمة المرور غير مقبولة. استخدم 8 أحرف أو أكثر.';
     }
@@ -230,7 +236,10 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _socialSignIn(OAuthProvider provider) async {
     setState(() => _loading = true);
     try {
-      await _supabase.auth.signInWithOAuth(provider);
+      await _supabase.auth.signInWithOAuth(
+        provider,
+        redirectTo: 'com.example.vedoro://login-callback/',
+      );
     } on AuthException catch (e) {
       _message(_friendlyError(e.message), error: true);
     } catch (e) {
