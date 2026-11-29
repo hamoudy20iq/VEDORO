@@ -5219,288 +5219,355 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget build(BuildContext context) {
     final user = Supabase.instance.client.auth.currentUser;
     return SafeArea(
-      child: Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 2),
-          child: Row(children: [
-            const Spacer(),
-            const Text('الملف الشخصي', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            const Spacer(),
-            IconButton(
-              tooltip: 'الإعدادات',
-              onPressed: () => Navigator.push(context, MaterialPageRoute(
-                builder: (_) => SettingsPage(
-                  onEditProfile: () async {
-                    final current = await _profile;
-                    if (mounted) _editProfile(current);
-                  },
-                ),
-              )),
-              icon: const Icon(Icons.menu_rounded),
-            ),
-            IconButton(
-              tooltip: 'تحديث الصفحة',
-              onPressed: _editing ? null : _refreshProfile,
-              icon: const Icon(Icons.refresh_rounded),
-            ),
-          ]),
-        ),
-        FutureBuilder<Map<String, dynamic>>(
-          future: _profile,
-          builder: (context, snapshot) {
-            final p = snapshot.data ?? {};
-            final path = p['avatar_path']?.toString();
-            final url = path == null || path.isEmpty
-                ? null
-                : Supabase.instance.client.storage.from('vedoro-avatars').getPublicUrl(path);
-            final username = (p['username'] ?? 'user').toString();
-            final displayName = (p['display_name'] ?? username).toString();
-            final bio = (p['bio'] ?? '').toString();
-            return Column(children: [
-              const SizedBox(height: 5),
-              SizedBox(
-                width: double.infinity,
-                height: 108,
-                child: Stack(fit: StackFit.expand, children: [
-                  if ((p['cover_path'] ?? '').toString().isNotEmpty)
-                    Image.network(
-                      Supabase.instance.client.storage.from('vedoro-covers').getPublicUrl(p['cover_path'].toString()),
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
-                        decoration: BoxDecoration(gradient: LinearGradient(
-                          colors: [accent.withValues(alpha: .55), const Color(0xFF171323)],
-                        )),
-                      ),
-                    )
-                  else
-                    Container(
-                      decoration: BoxDecoration(gradient: LinearGradient(
-                        colors: [accent.withValues(alpha: .45), const Color(0xFF171323)],
-                      )),
-                      child: const Center(child: Icon(Icons.photo_outlined, color: Colors.white38, size: 30)),
-                    ),
-                  Positioned(
-                    left: 12, bottom: 10,
-                    child: Material(
-                      color: Colors.black54, borderRadius: BorderRadius.circular(20),
-                      child: InkWell(
-                        onTap: _editing ? null : _changeCover,
-                        borderRadius: BorderRadius.circular(20),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-                          child: Row(children: [
-                            Icon(Icons.camera_alt_outlined, size: 15, color: Colors.white),
-                            SizedBox(width: 5),
-                            Text('تغيير الغلاف', style: TextStyle(fontSize: 11)),
-                          ]),
-                        ),
-                      ),
-                    ),
-                  ),
-                ]),
-              ),
-              const SizedBox(height: 10),
-              Stack(children: [
-                CircleAvatar(
-                  radius: 43,
-                  backgroundColor: accent.withValues(alpha: .22),
-                  backgroundImage: url == null ? null : NetworkImage(url),
-                  child: url == null ? const Icon(Icons.person, size: 43, color: Colors.white) : null,
-                ),
-                Positioned(right: 0, bottom: 0, child: Material(
-                  color: accent, shape: const CircleBorder(),
-                  child: IconButton(
-                    tooltip: 'تغيير الصورة الشخصية',
-                    onPressed: _editing ? null : _changeAvatar,
-                    icon: const Icon(Icons.camera_alt, size: 16, color: Colors.white),
-                    constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-                    padding: EdgeInsets.zero,
-                  ),
-                )),
-              ]),
-              const SizedBox(height: 8),
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                Text('@$username', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-                if (p['is_verified'] == true) ...[
-                  const SizedBox(width: 5),
-                  const Icon(Icons.verified_rounded, color: Color(0xFF36A3FF), size: 19),
-                ],
-              ]),
-              Text(displayName, style: const TextStyle(color: Colors.white70, fontSize: 13)),
-              if (p['is_verified'] != true && p['verification_status'] != 'pending')
-                FutureBuilder<Map<String, int>>(
-                  future: _stats,
-                  builder: (context, statsSnapshot) {
-                    final followers = statsSnapshot.data?['followers'] ?? 0;
-                    if (followers >= 100000) {
-                      return TextButton.icon(
-                        onPressed: _requestVerification,
-                        icon: const Icon(Icons.verified_outlined, size: 17),
-                        label: const Text('أنت مؤهل — اطلب توثيق الحساب'),
-                      );
-                    }
-                    return const Padding(
-                      padding: EdgeInsets.only(top: 6),
-                      child: Text('التوثيق متاح عند الوصول إلى 100,000 متابع',
-                        style: TextStyle(color: Colors.white38, fontSize: 11)),
-                    );
-                  },
-                ),
-              if (p['verification_status'] == 'pending')
-                const Padding(
-                  padding: EdgeInsets.only(top: 5),
-                  child: Text('طلب التوثيق قيد مراجعة الإدارة', style: TextStyle(color: Colors.amberAccent, fontSize: 11)),
-                ),
-              if (p['is_private'] == true)
-                Padding(
-                  padding: const EdgeInsets.only(top: 5),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: .13),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: accent.withValues(alpha: .35)),
-                    ),
-                    child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.lock_outline_rounded, color: accent, size: 13),
-                      SizedBox(width: 5),
-                      Text('حساب خاص', style: TextStyle(color: accent, fontSize: 10, fontWeight: FontWeight.w600)),
-                    ]),
-                  ),
-                ),
-              if (bio.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(28, 5, 28, 0),
-                  child: Text(bio, textAlign: TextAlign.center,
-                    maxLines: 2, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white60, fontSize: 12)),
-                ),
-              const SizedBox(height: 10),
-              FutureBuilder<List<Map<String, dynamic>>>(
-                future: _highlights,
-                builder: (context, highlightsSnapshot) {
-                  final highlights = highlightsSnapshot.data ?? [];
-                  return SizedBox(
-                    height: 102,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Column(
+        children: [
+          FutureBuilder<Map<String, dynamic>>(
+            future: _profile,
+            builder: (context, profileSnapshot) {
+              final p = profileSnapshot.data ?? {};
+              final username = (p['username'] ?? 'user').toString();
+              final displayName = (p['display_name'] ?? username).toString();
+              final bio = (p['bio'] ?? '').toString();
+              final avatarPath = p['avatar_path']?.toString();
+              final avatarUrl = avatarPath == null || avatarPath.isEmpty
+                  ? null
+                  : Supabase.instance.client.storage.from('vedoro-avatars').getPublicUrl(avatarPath);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 5, 12, 2),
+                    child: Row(
                       children: [
-                        GestureDetector(
-                          onTap: _editing ? null : _createStoryHighlight,
-                          child: SizedBox(width: 76, child: Column(children: [
-                            Container(
-                              width: 64, height: 64,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(color: accent, width: 1.5),
-                                color: accent.withValues(alpha: .12),
-                              ),
-                              child: const Icon(Icons.add_rounded, color: accent, size: 30),
+                        IconButton(
+                          tooltip: 'القائمة',
+                          onPressed: () => Navigator.push(context, MaterialPageRoute(
+                            builder: (_) => SettingsPage(
+                              onEditProfile: () async {
+                                final current = await _profile;
+                                if (mounted) _editProfile(current);
+                              },
                             ),
-                            const SizedBox(height: 5),
-                            const Text('جديد', style: TextStyle(fontSize: 11)),
-                          ])),
+                          )),
+                          icon: const Icon(Icons.menu_rounded, size: 27),
                         ),
-                        ...highlights.map((highlight) {
-                          final items = (highlight['story_highlight_items'] as List?) ?? [];
-                          final firstStory = items.isEmpty ? null : items.first['stories'];
-                          final coverPath = firstStory is Map ? firstStory['media_path']?.toString() : null;
-                          return GestureDetector(
-                            onTap: () => _openStoryHighlight(highlight),
-                            onLongPress: () => showModalBottomSheet(
-                              context: context,
-                              builder: (ctx) => SafeArea(child: ListTile(
-                                leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
-                                title: const Text('حذف المجموعة المميزة'),
-                                onTap: () { Navigator.pop(ctx); _deleteStoryHighlight(highlight['id'].toString()); },
-                              )),
-                            ),
-                            child: SizedBox(width: 76, child: Column(children: [
-                              Container(
-                                width: 64, height: 64,
-                                clipBehavior: Clip.antiAlias,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: accent, width: 2),
-                                  gradient: LinearGradient(colors: [accent.withValues(alpha: .65), const Color(0xFF211A36)]),
-                                ),
-                                child: coverPath == null
-                                  ? const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 27)
-                                  : FutureBuilder<String>(
-                                      future: Supabase.instance.client.storage.from('vedoro-stories').createSignedUrl(coverPath, 3600),
-                                      builder: (context, imageSnapshot) => imageSnapshot.hasData
-                                        ? Image.network(imageSnapshot.data!, fit: BoxFit.cover)
-                                        : const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 27),
-                                    ),
-                              ),
-                              const SizedBox(height: 5),
-                              Text(highlight['title'].toString(), maxLines: 1,
-                                overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10)),
-                            ])),
-                          );
-                        }),
+                        IconButton(
+                          tooltip: 'تحديث الصفحة',
+                          onPressed: _editing ? null : _refreshProfile,
+                          icon: const Icon(Icons.refresh_rounded),
+                        ),
+                        const Spacer(),
+                        if (p['is_verified'] == true)
+                          const Padding(
+                            padding: EdgeInsets.only(left: 5),
+                            child: Icon(Icons.verified_rounded, color: Color(0xFF36A3FF), size: 19),
+                          ),
+                        Text('@$username', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                        const SizedBox(width: 5),
+                        const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white70),
+                        const Spacer(),
+                        IconButton(
+                          tooltip: 'إنشاء منشور',
+                          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreatePostPage())),
+                          icon: const Icon(Icons.add_box_outlined, size: 27),
+                        ),
                       ],
                     ),
-                  );
-                },
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: FutureBuilder<Map<String, int>>(
+                            future: _stats,
+                            builder: (context, statsSnapshot) {
+                              final stats = statsSnapshot.data ?? {'videos': 0, 'followers': 0, 'following': 0};
+                              return Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                                children: [
+                                  _ProfileStat(value: '${stats['videos'] ?? 0}', label: 'منشورات'),
+                                  InkWell(
+                                    onTap: () => Navigator.push(context, MaterialPageRoute(
+                                      builder: (_) => FollowListPage(userId: user!.id, showFollowers: true),
+                                    )),
+                                    child: _ProfileStat(value: '${stats['followers'] ?? 0}', label: 'المتابعون'),
+                                  ),
+                                  InkWell(
+                                    onTap: () => Navigator.push(context, MaterialPageRoute(
+                                      builder: (_) => FollowListPage(userId: user!.id, showFollowers: false),
+                                    )),
+                                    child: _ProfileStat(value: '${stats['following'] ?? 0}', label: 'يتابع'),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Stack(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(color: accent, width: 2.5),
+                              ),
+                              child: CircleAvatar(
+                                radius: 43,
+                                backgroundColor: accent.withValues(alpha: .22),
+                                backgroundImage: avatarUrl == null ? null : NetworkImage(avatarUrl),
+                                child: avatarUrl == null ? const Icon(Icons.person, size: 43, color: Colors.white) : null,
+                              ),
+                            ),
+                            Positioned(
+                              right: 0,
+                              bottom: 0,
+                              child: Material(
+                                color: accent,
+                                shape: const CircleBorder(),
+                                child: IconButton(
+                                  tooltip: 'تغيير الصورة الشخصية',
+                                  onPressed: _editing ? null : _changeAvatar,
+                                  icon: const Icon(Icons.add_rounded, size: 18, color: Colors.white),
+                                  constraints: const BoxConstraints.tightFor(width: 29, height: 29),
+                                  padding: EdgeInsets.zero,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(displayName, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                        const Text('منشئ محتوى رقمي', style: TextStyle(color: Colors.white60, fontSize: 12)),
+                        if (bio.isNotEmpty) ...[
+                          const SizedBox(height: 5),
+                          Text(bio, maxLines: 4, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13, height: 1.45)),
+                        ],
+                        if (p['is_private'] == true)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 5),
+                            child: Row(children: [
+                              Icon(Icons.lock_outline_rounded, size: 13, color: accent),
+                              SizedBox(width: 5),
+                              Text('حساب خاص', style: TextStyle(color: accent, fontSize: 11)),
+                            ]),
+                          ),
+                        if (p['is_verified'] != true && p['verification_status'] != 'pending')
+                          FutureBuilder<Map<String, int>>(
+                            future: _stats,
+                            builder: (context, statsSnapshot) {
+                              if ((statsSnapshot.data?['followers'] ?? 0) < 100000) {
+                                return const Padding(
+                                  padding: EdgeInsets.only(top: 5),
+                                  child: Text('التوثيق متاح عند الوصول إلى 100,000 متابع',
+                                    style: TextStyle(color: Colors.white38, fontSize: 10)),
+                                );
+                              }
+                              return TextButton.icon(
+                                onPressed: _requestVerification,
+                                icon: const Icon(Icons.verified_outlined, size: 16),
+                                label: const Text('طلب توثيق الحساب'),
+                              );
+                            },
+                          ),
+                        if (p['verification_status'] == 'pending')
+                          const Text('طلب التوثيق قيد مراجعة الإدارة',
+                            style: TextStyle(color: Colors.amberAccent, fontSize: 11)),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: _editing ? null : () => _editProfile(p),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Colors.white24),
+                              backgroundColor: Colors.white.withValues(alpha: .07),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                            child: const Text('تعديل الملف الشخصي'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('مشاركة الملف الشخصي قيد الإعداد')),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Colors.white24),
+                              backgroundColor: Colors.white.withValues(alpha: .07),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                            child: const Text('مشاركة الملف الشخصي'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  FutureBuilder<Map<String, int>>(
+                    future: _stats,
+                    builder: (context, statsSnapshot) {
+                      final followers = statsSnapshot.data?['followers'] ?? 0;
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+                        child: InkWell(
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreatorAnalyticsPage())),
+                          borderRadius: BorderRadius.circular(14),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              gradient: LinearGradient(colors: [
+                                accent.withValues(alpha: .30),
+                                const Color(0xFF241A3B),
+                              ]),
+                              border: Border.all(color: accent.withValues(alpha: .35)),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.insights_rounded, color: accent, size: 25),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Text('لوحة المعلومات الخاصة بك',
+                                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                      Text('لديك $followers متابع — اعرض إحصائيات حسابك',
+                                        style: const TextStyle(color: Colors.white60, fontSize: 11)),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(Icons.chevron_left_rounded, color: accent),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  FutureBuilder<List<Map<String, dynamic>>>(
+                    future: _highlights,
+                    builder: (context, highlightsSnapshot) {
+                      final highlights = highlightsSnapshot.data ?? [];
+                      return SizedBox(
+                        height: 105,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          children: [
+                            _highlightBubble(
+                              icon: Icons.add_rounded,
+                              title: 'جديد',
+                              onTap: _editing ? null : _createStoryHighlight,
+                            ),
+                            ...highlights.map((highlight) {
+                              final items = (highlight['story_highlight_items'] as List?) ?? [];
+                              final firstStory = items.isEmpty ? null : items.first['stories'];
+                              final coverPath = firstStory is Map ? firstStory['media_path']?.toString() : null;
+                              return GestureDetector(
+                                onTap: () => _openStoryHighlight(highlight),
+                                onLongPress: () => showModalBottomSheet(
+                                  context: context,
+                                  builder: (ctx) => SafeArea(child: ListTile(
+                                    leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                                    title: const Text('حذف المجموعة المميزة'),
+                                    onTap: () { Navigator.pop(ctx); _deleteStoryHighlight(highlight['id'].toString()); },
+                                  )),
+                                ),
+                                child: SizedBox(
+                                  width: 78,
+                                  child: Column(children: [
+                                    Container(
+                                      width: 66, height: 66,
+                                      padding: const EdgeInsets.all(2),
+                                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: accent, width: 2)),
+                                      child: ClipOval(
+                                        child: coverPath == null
+                                          ? Container(color: accent.withValues(alpha: .15),
+                                              child: const Icon(Icons.auto_awesome_rounded, color: accent))
+                                          : FutureBuilder<String>(
+                                              future: Supabase.instance.client.storage.from('vedoro-stories').createSignedUrl(coverPath, 3600),
+                                              builder: (context, imageSnapshot) => imageSnapshot.hasData
+                                                ? Image.network(imageSnapshot.data!, fit: BoxFit.cover)
+                                                : Container(color: accent.withValues(alpha: .15),
+                                                    child: const Icon(Icons.auto_awesome_rounded, color: accent)),
+                                            ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(highlight['title'].toString(), maxLines: 1,
+                                      overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10)),
+                                  ]),
+                                ),
+                              );
+                            }),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  FutureBuilder<bool>(
+                    future: Supabase.instance.client.from('app_admins').select('user_id')
+                      .eq('user_id', user?.id ?? '').maybeSingle().then((row) => row != null),
+                    builder: (context, snapshot) => snapshot.data == true
+                      ? Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminReviewPage())),
+                            icon: const Icon(Icons.admin_panel_settings_outlined, size: 17),
+                            label: const Text('مراجعة المنشورات'),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                  ),
+                ],
+              );
+            },
+          ),
+          const Divider(height: 1, color: Colors.white12),
+          Expanded(
+            child: DefaultTabController(
+              length: 2,
+              child: Column(
+                children: [
+                  const TabBar(
+                    indicatorColor: accent,
+                    labelColor: accent,
+                    unselectedLabelColor: Colors.white54,
+                    tabs: [
+                      Tab(icon: Icon(Icons.grid_on_rounded), text: 'المنشورات'),
+                      Tab(icon: Icon(Icons.bookmarks_outlined), text: 'المحفوظات'),
+                    ],
+                  ),
+                  Expanded(
+                    child: TabBarView(children: [
+                      _ProfilePostList(savedOnly: false),
+                      _ProfilePostList(savedOnly: true),
+                    ]),
+                  ),
+                ],
               ),
-              const SizedBox(height: 5),
-              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                _profileAction(Icons.edit_rounded, 'تعديل الملف', _editing ? () {} : () => _editProfile(p)),
-                _profileAction(Icons.insights_outlined, 'الإحصائيات', () =>
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const CreatorAnalyticsPage()))),
-                _profileAction(Icons.block_rounded, 'المحظورون', () =>
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const BlockedAccountsPage()))),
-
-              ]),
-            ]);
-          },
-        ),
-        FutureBuilder<Map<String, int>>(
-          future: _stats,
-          builder: (context, snapshot) {
-            final stats = snapshot.data ?? {'videos': 0, 'followers': 0, 'following': 0, 'likes': 0};
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 7),
-              child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                _ProfileStat(value: '${stats['videos']}', label: 'فيديو'),
-                InkWell(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FollowListPage(userId: Supabase.instance.client.auth.currentUser!.id, showFollowers: true))), child: _ProfileStat(value: '${stats['followers']}', label: 'متابعون')),
-                InkWell(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FollowListPage(userId: Supabase.instance.client.auth.currentUser!.id, showFollowers: false))), child: _ProfileStat(value: '${stats['following']}', label: 'يتابع')),
-                _ProfileStat(value: '${stats['likes'] ?? 0}', label: 'إعجابات'),
-              ]),
-            );
-          },
-        ),
-        FutureBuilder<bool>(
-          future: Supabase.instance.client.from('app_admins').select('user_id')
-            .eq('user_id', user?.id ?? '').maybeSingle().then((row) => row != null),
-          builder: (context, snapshot) => snapshot.data == true
-            ? Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-                child: Align(alignment: Alignment.centerRight, child: TextButton.icon(
-                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminReviewPage())),
-                  icon: const Icon(Icons.admin_panel_settings_outlined, size: 18),
-                  label: const Text('مراجعة المنشورات'),
-                )),
-              )
-            : const SizedBox.shrink(),
-        ),
-        const Divider(height: 18, color: Colors.white12),
-        Expanded(child: DefaultTabController(
-          length: 2,
-          child: Column(children: [
-            const TabBar(tabs: [
-              Tab(icon: Icon(Icons.grid_on_rounded), text: 'فيديوهاتي'),
-              Tab(icon: Icon(Icons.bookmarks_outlined), text: 'المحفوظات'),
-            ]),
-            Expanded(child: TabBarView(children: [
-              _ProfilePostList(savedOnly: false),
-              _ProfilePostList(savedOnly: true),
-            ])),
-          ]),
-        )),
-      ]),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
