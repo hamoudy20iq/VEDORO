@@ -3026,7 +3026,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
 
 
 class _StoryInteractionPanel extends StatefulWidget {
-  const _StoryInteractionPanel({required this.storyId, required this.isOwner});
+  const _StoryInteractionPanel({super.key, required this.storyId, required this.isOwner});
   final String storyId;
   final bool isOwner;
   @override
@@ -6044,8 +6044,8 @@ class _FollowListPageState extends State<FollowListPage> {
     final me = client.auth.currentUser?.id;
     final target = await client.from('profiles').select('hide_followers, hide_following')
       .eq('id', widget.userId).maybeSingle();
-    _hidden = me != widget.userId && (widget.showFollowers
-      ? target?['hide_followers'] == true : target?['hide_following'] == true);
+    final hiddenField = widget.showFollowers ? 'hide_followers' : 'hide_following';
+    _hidden = me != widget.userId && target != null && target[hiddenField] == true;
     if (_hidden) return [];
     final rows = widget.showFollowers
       ? await client.from('follows').select('follower_id').eq('followed_id', widget.userId)
