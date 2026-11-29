@@ -4548,6 +4548,58 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<String?> _otherMemberId() async {
+    final uid = Supabase.instance.client.auth.currentUser?.id;
+    if (uid == null) return null;
+    final members = await Supabase.instance.client.from('conversation_members')
+      .select('user_id').eq('conversation_id', widget.conversationId);
+    return members.map((m) => m['user_id'].toString()).firstWhere((id) => id != uid, orElse: () => '');
+  }
+
+  Future<void> _restrictUser() async {
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser?.id;
+    if (uid == null) return;
+    try {
+      final other = await _otherMemberId();
+      if (other == null || other.isEmpty) return;
+      final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('تقييد هذا الحساب؟'),
+        content: const Text('سيُمنع هذا الحساب من التعليق على منشوراتك ومراسلتك. لن يُحظر ولن يصله إشعار بالتقييد.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تقييد')),
+        ],
+      ));
+      if (confirmed != true || !mounted) return;
+      await client.from('user_restrictions').insert({'restrictor_id': uid, 'restricted_id': other});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تقييد الحساب')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().contains('23505') ? 'هذا الحساب مقيّد بالفعل.' : 'تعذر تقييد الحساب: $e')));
+    }
+  }
+
+  Future<void> _reportAccount() async {
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser?.id;
+    if (uid == null) return;
+    final other = await _otherMemberId();
+    if (other == null || other.isEmpty) return;
+    const reasons = ['انتحال شخصية', 'إزعاج أو تنمّر', 'احتيال أو محتوى مضلل', 'نشر محتوى مخالف', 'سبب آخر'];
+    final reason = await showModalBottomSheet<String>(context: context, showDragHandle: true,
+      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const ListTile(title: Text('الإبلاغ عن الحساب')),
+        ...reasons.map((r) => ListTile(title: Text(r), onTap: () => Navigator.pop(ctx, r))),
+      ])));
+    if (reason == null || !mounted) return;
+    try {
+      await client.from('profile_reports').insert({'reporter_id': uid, 'reported_user_id': other, 'reason': reason});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('وصل بلاغ الحساب. شكراً لمساعدتنا.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().contains('23505') ? 'سبق وأبلغت عن هذا الحساب.' : 'تعذر إرسال البلاغ: $e')));
+    }
+  }
+
   Future<void> _send() async {
     final body = _input.text.trim();
     final user = Supabase.instance.client.auth.currentUser;
@@ -4583,7 +4635,15 @@ class _ChatPageState extends State<ChatPage> {
           IconButton(tooltip: 'مكالمة صوتية', onPressed: () => _startOutgoingCall('audio'), icon: const Icon(Icons.call, color: accent)),
           IconButton(tooltip: 'مكالمة فيديو', onPressed: () => _startOutgoingCall('video'), icon: const Icon(Icons.videocam, color: accent)),
           IconButton(tooltip: 'تحديث المحادثة', onPressed: () => setState(() => _messages = _load()), icon: const Icon(Icons.refresh)),
-          IconButton(tooltip: 'حظر الحساب', onPressed: _blockUser, icon: const Icon(Icons.block, color: Colors.redAccent)),
+          PopupMenuButton<String>(
+            onSelected: (value) { if (value == 'restrict') _restrictUser(); if (value == 'report') _reportAccount(); if (value == 'block') _blockUser(); },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'restrict', child: Text('تقييد الحساب')),
+              PopupMenuItem(value: 'report', child: Text('الإبلاغ عن الحساب')),
+              PopupMenuItem(value: 'block', child: Text('حظر الحساب')),
+            ],
+            icon: const Icon(Icons.more_vert),
+          ),
         ],
       ),
       body: Column(children: [
