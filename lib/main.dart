@@ -70,6 +70,60 @@ Future<void> main() async {
 const accent = Color(0xFF9B6DFF);
 const background = Color(0xFF08080D);
 
+class PresenceLifecycle extends StatefulWidget {
+  const PresenceLifecycle({super.key, required this.child});
+  final Widget child;
+  @override
+  State<PresenceLifecycle> createState() => _PresenceLifecycleState();
+}
+class _PresenceLifecycleState extends State<PresenceLifecycle> with WidgetsBindingObserver {
+  Timer? _heartbeat;
+  StreamSubscription<AuthState>? _authSubscription;
+  bool _active = true;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _active = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((_) => _syncPresence());
+    _heartbeat = Timer.periodic(const Duration(minutes: 1), (_) => _syncPresence());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncPresence());
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _active = state == AppLifecycleState.resumed;
+    _syncPresence();
+  }
+  Future<void> _syncPresence() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) return;
+    try {
+      final settings = await client.from('profiles').select('show_activity_status, show_last_seen').eq('id', user.id).maybeSingle();
+      final showActivity = settings?['show_activity_status'] != false;
+      final showLastSeen = settings?['show_last_seen'] != false;
+      final now = DateTime.now().toUtc().toIso8601String();
+      await client.from('profiles').update({
+        'is_online': _active && showActivity,
+        if (showLastSeen || !_active) 'last_seen_at': now,
+      }).eq('id', user.id);
+    } catch (_) {
+      // Presence is best-effort; connectivity loss must not interrupt the app.
+    }
+  }
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _heartbeat?.cancel();
+    _authSubscription?.cancel();
+    _active = false;
+    _syncPresence();
+    super.dispose();
+  }
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 class VedoroApp extends StatelessWidget {
   const VedoroApp({super.key});
 
@@ -92,10 +146,12 @@ class VedoroApp extends StatelessWidget {
           return supported.firstWhere((item) => item.languageCode == locale?.languageCode,
             orElse: () => const Locale('ar'));
         },
-        builder: (context, child) => Directionality(
-          textDirection: appLocale.value.languageCode == 'ar' || appLocale.value.languageCode == 'ku'
-              ? TextDirection.rtl : TextDirection.ltr,
-          child: child ?? const SizedBox.shrink(),
+        builder: (context, child) => PresenceLifecycle(
+          child: Directionality(
+            textDirection: appLocale.value.languageCode == 'ar' || appLocale.value.languageCode == 'ku'
+                ? TextDirection.rtl : TextDirection.ltr,
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
         themeMode: mode,
         theme: ThemeData(
@@ -3515,6 +3571,9 @@ class _ChatPageState extends State<ChatPage> {
   late Future<List<Map<String, dynamic>>> _messages;
   bool _sending = false;
   bool _otherTyping = false;
+  String? _otherUserId;
+  Map<String, dynamic>? _otherPresence;
+  Timer? _presenceRefresh;
   Map<String, dynamic>? _replyTo;
   Timer? _typingDebounce;
   Timer? _typingExpiry;
@@ -3524,6 +3583,8 @@ class _ChatPageState extends State<ChatPage> {
   void initState() {
     super.initState();
     _messages = _load();
+    _loadOtherPresence();
+    _presenceRefresh = Timer.periodic(const Duration(minutes: 1), (_) => _loadOtherPresence());
     _channel = Supabase.instance.client.channel('chat-' + widget.conversationId)
       ..onPostgresChanges(
         event: PostgresChangeEvent.all,
@@ -3548,6 +3609,7 @@ class _ChatPageState extends State<ChatPage> {
   }
   @override
   void dispose() {
+    _presenceRefresh?.cancel();
     _typingDebounce?.cancel();
     _typingExpiry?.cancel();
     _publishTyping(false);
@@ -3556,6 +3618,35 @@ class _ChatPageState extends State<ChatPage> {
     if (_channel != null) Supabase.instance.client.removeChannel(_channel!);
     super.dispose();
   }
+  Future<void> _loadOtherPresence() async {
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser?.id;
+    if (uid == null) return;
+    try {
+      final members = await client.from('conversation_members').select('user_id').eq('conversation_id', widget.conversationId);
+      final other = members.map((x) => x['user_id'].toString()).firstWhere((id) => id != uid, orElse: () => '');
+      if (other.isEmpty) return;
+      final result = await client.rpc('get_profile_presence', params: {'p_user_id': other});
+      Map<String,dynamic>? row;
+      if (result is List && result.isNotEmpty) row = Map<String,dynamic>.from(result.first);
+      if (mounted) setState(() { _otherUserId = other; _otherPresence = row; });
+    } catch (_) {}
+  }
+  String _presenceLabel() {
+    final presence = _otherPresence;
+    if (presence == null) return '';
+    if (presence['is_online'] == true) return 'متصل الآن';
+    final raw = presence['last_seen_at']?.toString();
+    if (raw == null) return '';
+    final time = DateTime.tryParse(raw)?.toLocal();
+    if (time == null) return '';
+    final diff = DateTime.now().difference(time);
+    if (diff.inMinutes < 1) return 'آخر ظهور قبل لحظات';
+    if (diff.inMinutes < 60) return 'آخر ظهور منذ ${diff.inMinutes} د';
+    if (diff.inHours < 24) return 'آخر ظهور منذ ${diff.inHours} س';
+    return 'آخر ظهور منذ ${diff.inDays} يوم';
+  }
+
   Future<List<Map<String, dynamic>>> _load() async {
     final client = Supabase.instance.client;
     final rows = await client.from('messages').select('id, sender_id, body, created_at, read_at, message_type, media_path, media_mime, reply_to_message_id')
@@ -3935,7 +4026,15 @@ class _ChatPageState extends State<ChatPage> {
     final uid = Supabase.instance.client.auth.currentUser?.id;
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.title),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(widget.title, style: const TextStyle(fontSize: 16)),
+            if (_presenceLabel().isNotEmpty)
+              Text(_presenceLabel(), style: TextStyle(fontSize: 11, color: _otherPresence?['is_online'] == true ? Colors.greenAccent : Colors.white60)),
+          ],
+        ),
         actions: [
           IconButton(tooltip: 'تحديث المحادثة', onPressed: () => setState(() => _messages = _load()), icon: const Icon(Icons.refresh)),
           IconButton(tooltip: 'حظر الحساب', onPressed: _blockUser, icon: const Icon(Icons.block, color: Colors.redAccent)),
