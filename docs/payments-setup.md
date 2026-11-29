@@ -4,7 +4,7 @@
 
 - ZainCash wallet checkout: server-side payment session creation.
 - QiCard hosted checkout: Visa/Mastercard/SuperQi according to the merchant terminal configuration.
-- Direct carrier billing: UI is reserved for Zain, Asiacell and Korek, but the options remain disabled until VEDORO has a signed carrier/aggregator agreement and the provider's production API contract and credentials. No SIM balance is charged by the current build.
+- Direct carrier billing: Asiacell has a published Iraq DCB One-Time API through its Ooredoo developer portal; Zain Iraq has a published DCB partnership with SLA Digital/Dizlee. These still require VEDORO partner approval, service setup and credentials. I could not verify a public Korek merchant DCB API, so Korek remains disabled pending a confirmed provider contract. No SIM balance is charged by the current build.
 
 ## Supabase Edge Function secrets
 
@@ -55,3 +55,9 @@ QiCard's acquirer must enable the terminal and webhook and provide its public ke
 4. Configure QiCard's public key and confirm its signature payload format with the acquiring team.
 5. Test success, failure, timeout, duplicate webhook, wrong amount, and wrong-currency cases in provider UAT.
 6. Obtain a separate carrier-billing contract and API specification for each supported Iraqi operator before enabling its UI option.
+
+## Carrier billing partner onboarding
+
+- Asiacell: register at https://developer.ooredoo.com/iraq-developer-portal and request DCB One-Time access. The portal says approval is required before creating an app and receiving client credentials.
+- Zain Iraq: request a merchant/service integration through SLA Digital / Dizlee. The operator has publicly announced a carrier-billing partnership; service-specific credentials and flow are issued during onboarding.
+- Korek: do not enable until Korek or an authorized aggregator provides a written DCB API specification, merchant agreement and production credentials.
