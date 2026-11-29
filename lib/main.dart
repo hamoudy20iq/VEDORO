@@ -2771,13 +2771,7 @@ class _StoryTrayState extends State<StoryTray> {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(children: [
               const Expanded(child: Text('القصص', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
-              TextButton.icon(
-                onPressed: _uploading ? null : _openBoshnaw,
-                icon: const Icon(Icons.camera_alt_rounded, size: 17),
-                label: const Text('BOS HNAW', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-              ),
               IconButton(onPressed: _manageCloseFriends, tooltip: 'الأصدقاء المفضلون', icon: const Icon(Icons.people_alt_outlined, color: Colors.green, size: 20)),
-              IconButton(onPressed: _uploading ? null : _chooseBoshnawCamera, tooltip: 'التقاط صورة فورية', icon: const Icon(Icons.add_a_photo_outlined, color: accent, size: 20)),
             ]),
           ),
           Expanded(child: ListView(
@@ -2787,9 +2781,9 @@ class _StoryTrayState extends State<StoryTray> {
                 final mine = grouped[uid] ?? [];
                 return SizedBox(width: 72, child: Column(children: [
                   GestureDetector(
-                    onTap: mine.isNotEmpty ? () => Navigator.push(context, MaterialPageRoute(
+                    onTap: mine.isEmpty ? (_uploading ? null : _addStory) : () => Navigator.push(context, MaterialPageRoute(
                       builder: (_) => StoryViewerPage(stories: mine),
-                    )).then((_) { if (mounted) setState(() => _stories = _loadStories()); }) : null,
+                    )).then((_) { if (mounted) setState(() => _stories = _loadStories()); }),
                     child: Stack(alignment: Alignment.bottomRight, children: [
                       const VedoroAvatar(radius: 25),
                       Container(width: 15, height: 15,
@@ -2798,11 +2792,7 @@ class _StoryTrayState extends State<StoryTray> {
                     ]),
                   ),
                   const SizedBox(height: 2),
-                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Flexible(child: Text(mine.isEmpty ? 'قصتك' : 'قصتك', style: const TextStyle(fontSize: 10), overflow: TextOverflow.ellipsis)),
-                    GestureDetector(onTap: _uploading ? null : _addStory,
-                      child: const Icon(Icons.add_circle, size: 14, color: accent)),
-                  ]),
+                  const Text('قصتك', style: TextStyle(fontSize: 10)),
                 ]));
               }),
               ...users.where((entry) => entry.key != uid).map((entry) {
@@ -3925,7 +3915,6 @@ class _MessagesPageState extends State<MessagesPage> {
           onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BoshnawPage())),
           icon: const Icon(Icons.camera_alt_rounded, color: accent),
         ),
-        IconButton(onPressed: () => setState(() => _chats = _loadChats()), icon: const Icon(Icons.refresh_rounded), tooltip: 'تحديث المحادثات'),
         IconButton(onPressed: _newGroup, icon: const Icon(Icons.group_add_outlined, color: accent), tooltip: 'إنشاء مجموعة'),
         IconButton(onPressed: _newChat, icon: const Icon(Icons.edit_square, color: accent), tooltip: 'محادثة جديدة'),
       ])),
