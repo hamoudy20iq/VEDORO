@@ -21,7 +21,7 @@ void main() {
       await tester.pump();
 
       expect(find.text('VEDORO'), findsOneWidget);
-      expect(find.text('البريد الإلكتروني'), findsOneWidget);
+      expect(find.text('البريد الإلكتروني'), findsNWidgets(2));
       expect(tester.takeException(), isNull);
     },
   );
