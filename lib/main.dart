@@ -13,7 +13,6 @@ import 'package:share_plus/share_plus.dart';
 import 'call_page.dart';
 import 'auth_gate.dart';
 import 'app_localizations.dart';
-import 'gem_wallet_page.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier(ThemeMode.dark);
@@ -5557,9 +5556,8 @@ class _ProfilePageState extends State<ProfilePage> {
                         Expanded(
                           child: OutlinedButton(
                             onPressed: () async {
-                              final profileUrl = 'https://vedoro.app/@$username';
                               try {
-                                await SharePlus.instance.share(ShareParams(text: '$displayName (@$username) على VEDORO\n$profileUrl'));
+                                await SharePlus.instance.share(ShareParams(text: '$displayName (@$username) على VEDORO'));
                               } catch (e) {
                                 if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذرت مشاركة الملف: $e')));
                               }
@@ -5880,10 +5878,6 @@ class _AccountCenterPageState extends State<AccountCenterPage> {
               subtitle: 'إدارة تفضيلات المحتوى الترويجي داخل VEDORO',
               onTap: () => _info('تفضيلات الإعلانات',
                 'لا تتوفر حالياً إعدادات إعلانات مخصصة في VEDORO.')),
-            _centerTile(icon: Icons.account_balance_wallet_outlined, title: 'محفظة VEDORO',
-              subtitle: 'الرصيد والجواهر والهدايا وطلبات الشحن',
-              onTap: () => Navigator.push(context, MaterialPageRoute(
-                builder: (_) => const GemWalletPage()))),
             _centerTile(icon: Icons.photo_library_outlined, title: 'معرض الوسائط الخاص بك',
               subtitle: 'إدارة الفيديوهات والمنشورات التي شاركتها',
               onTap: () => _info('معرض الوسائط الخاص بك',
@@ -6356,12 +6350,6 @@ class _SettingsPageState extends State<SettingsPage> {
           icon: Icons.language_rounded, title: 'اللغة',
           subtitle: supportedAppLanguages[appLocale.value] ?? appText(context, 'language_ar'),
           onTap: _showLanguagePicker),
-      if (_matches('المحفظة الجواهر الهدايا الشحن'))
-        _settingTile(
-          icon: Icons.diamond_outlined, title: 'محفظة الجواهر',
-          subtitle: 'رصيدك والهدايا وطلبات الشحن',
-          onTap: () => Navigator.push(context, MaterialPageRoute(
-            builder: (_) => const GemWalletPage()))),
     ];
     final privacy = <Widget>[
       if (_matches('الحساب الخاص الخصوصية'))
@@ -7280,7 +7268,7 @@ class _AdminReviewPageState extends State<AdminReviewPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('مراجعة المنشورات'), actions: [IconButton(tooltip: 'طلبات شحن 💎', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminGemTopupsPage())), icon: const Icon(Icons.diamond_outlined))]),
+    appBar: AppBar(title: const Text('مراجعة المنشورات')),
     body: FutureBuilder<List<Map<String, dynamic>>>(
       future: _pending,
       builder: (context, snapshot) {
