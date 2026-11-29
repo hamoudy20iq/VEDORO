@@ -2432,7 +2432,16 @@ class _StoryTrayState extends State<StoryTray> {
         if (mounted) setState(() => _uploading = false);
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر فتح الكاميرا: $e')));
+      if (mounted) {
+        final denied = e.toString().toLowerCase().contains('camera_access_denied') ||
+          e.toString().toLowerCase().contains('did not allow camera access');
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          duration: const Duration(seconds: 6),
+          content: Text(denied
+            ? 'إذن الكاميرا مرفوض. افتح إعدادات الهاتف > التطبيقات > VEDORO > الأذونات واسمح للكاميرا، ثم أعد المحاولة.'
+            : 'تعذر فتح الكاميرا: $e'),
+        ));
+      }
     }
   }
 
