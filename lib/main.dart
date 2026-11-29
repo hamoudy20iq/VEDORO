@@ -228,10 +228,8 @@ class _MainScreenState extends State<MainScreen> {
       _showCreateNotice();
       return;
     }
-    if (index == 4) {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfilePage()));
-      return;
-    }
+    // The profile already lives in the IndexedStack. Switching tabs keeps
+    // navigation state consistent and avoids pushing a second profile route.
     setState(() => tab = index);
   }
 
