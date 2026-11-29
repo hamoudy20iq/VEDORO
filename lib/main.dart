@@ -1676,8 +1676,14 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
       final client = Supabase.instance.client;
       final rows = await client.from('comments').select('id, body, author_id, parent_comment_id, created_at, media_path, media_type')
           .eq('post_id', postId).order('created_at', ascending: true).limit(100);
-      final authorIds = rows.map((row) => row['author_id'].toString()).toSet().toList();
-      final commentIds = rows.map((row) => row['id'].toString()).toList();
+      final hiddenRows = await client.from('hidden_words').select('word').eq('user_id', client.auth.currentUser!.id);
+      final hiddenWords = hiddenRows.map((x) => x['word'].toString().toLowerCase()).where((x) => x.isNotEmpty).toList();
+      final visibleRows = rows.where((row) {
+        final body = (row['body'] ?? '').toString().toLowerCase();
+        return !hiddenWords.any((word) => body.contains(word));
+      }).toList();
+      final authorIds = visibleRows.map((row) => row['author_id'].toString()).toSet().toList();
+      final commentIds = visibleRows.map((row) => row['id'].toString()).toList();
       final profiles = authorIds.isEmpty ? [] : await client.from('profiles')
           .select('id, username, avatar_path').inFilter('id', authorIds);
       final byId = {for (final p in profiles) p['id'].toString(): p};
@@ -1689,7 +1695,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
         counts[id] = (counts[id] ?? 0) + 1;
         if (like['user_id'] == client.auth.currentUser!.id) mine.add(id);
       }
-      comments..clear()..addAll(rows.map((row) {
+      comments..clear()..addAll(visibleRows.map((row) {
         final id = row['id'].toString();
         return <String, dynamic>{...Map<String, dynamic>.from(row),
           'username': byId[row['author_id'].toString()]?['username'] ?? 'user',
@@ -6423,6 +6429,8 @@ class _SettingsPageState extends State<SettingsPage> {
           subtitle: {'everyone':'الجميع','followers':'المتابعون فقط','none':'لا أحد'}[_commentsPermission]!,
           onTap: () => _choosePrivacyOption('صلاحية التعليقات', 'comments_permission', _commentsPermission, const [
             MapEntry('everyone','الجميع'), MapEntry('followers','المتابعون فقط'), MapEntry('none','لا أحد')])),
+      if (_matches('الكلمات المخفية إخفاء الكلمات'))
+        _settingTile(icon: Icons.filter_alt_outlined, title: 'الكلمات المخفية', subtitle: 'إخفاء التعليقات التي تحتوي كلمات تختارها', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HiddenWordsPage()))),
       if (_matches('الرسائل مراسلتك'))
         _settingTile(icon: Icons.mail_outline_rounded, title: 'من يستطيع مراسلتك؟',
           subtitle: {'everyone':'الجميع','following':'الحسابات التي تتابعها فقط','none':'لا أحد'}[_messagesPermission]!,
@@ -6757,6 +6765,69 @@ class _FollowRequestsPageState extends State<FollowRequestsPage> {
         );
       },
     ),
+  );
+}
+
+class HiddenWordsPage extends StatefulWidget {
+  const HiddenWordsPage({super.key});
+  @override
+  State<HiddenWordsPage> createState() => _HiddenWordsPageState();
+}
+class _HiddenWordsPageState extends State<HiddenWordsPage> {
+  final _controller = TextEditingController();
+  bool _busy = false;
+  late Future<List<Map<String, dynamic>>> _words;
+  @override
+  void initState() { super.initState(); _words = _load(); }
+  @override
+  void dispose() { _controller.dispose(); super.dispose(); }
+  Future<List<Map<String, dynamic>>> _load() async {
+    final uid = Supabase.instance.client.auth.currentUser!.id;
+    final rows = await Supabase.instance.client.from('hidden_words').select('id,word,created_at').eq('user_id', uid).order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+  Future<void> _add() async {
+    final word = _controller.text.trim();
+    if (word.isEmpty || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final uid = Supabase.instance.client.auth.currentUser!.id;
+      await Supabase.instance.client.from('hidden_words').insert({'user_id': uid, 'word': word});
+      _controller.clear();
+      if (mounted) setState(() => _words = _load());
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().contains('23505') ? 'هذه الكلمة موجودة بالفعل.' : 'تعذر إضافة الكلمة: $e')));
+    } finally { if (mounted) setState(() => _busy = false); }
+  }
+  Future<void> _remove(String id) async {
+    try {
+      await Supabase.instance.client.from('hidden_words').delete().eq('id', id);
+      if (mounted) setState(() => _words = _load());
+    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر حذف الكلمة: $e'))); }
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('الكلمات المخفية')),
+    body: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
+      const Text('أي تعليق يحتوي إحدى هذه الكلمات سيُخفى عنك في قائمة التعليقات. هذا الإعداد يؤثر على حسابك فقط.'),
+      const SizedBox(height: 12),
+      Row(children: [
+        Expanded(child: TextField(controller: _controller, maxLength: 60, decoration: const InputDecoration(hintText: 'أضف كلمة أو عبارة', counterText: ''))),
+        IconButton(onPressed: _busy ? null : _add, icon: const Icon(Icons.add_circle, color: accent)),
+      ]),
+      const SizedBox(height: 8),
+      Expanded(child: FutureBuilder<List<Map<String, dynamic>>>(future: _words, builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError) return Center(child: Text('تعذر تحميل الكلمات: ${snapshot.error}'));
+        final items = snapshot.data ?? [];
+        if (items.isEmpty) return const Center(child: Text('لم تضف كلمات مخفية بعد.'));
+        return ListView(children: items.map((item) => ListTile(
+          leading: const Icon(Icons.visibility_off_outlined, color: accent),
+          title: Text(item['word'].toString()),
+          trailing: IconButton(onPressed: () => _remove(item['id'].toString()), icon: const Icon(Icons.delete_outline, color: Colors.redAccent)),
+        )).toList());
+      })),
+    ])),
   );
 }
 
