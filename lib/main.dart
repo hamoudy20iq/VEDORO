@@ -5084,15 +5084,30 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
     final uid = client.auth.currentUser?.id;
     if (uid == null) { _profileNotice('سجّل الدخول أولاً'); return; }
     try {
-      // Follow the same direct-conversation creation contract used by MessagesPage.
-      final conversation = await client.from('conversations').insert({
-        'created_by': uid, 'is_group': false,
-      }).select('id').single();
-      final conversationId = conversation['id'].toString();
-      await client.from('conversation_members').insert([
-        {'conversation_id': conversationId, 'user_id': uid},
-        {'conversation_id': conversationId, 'user_id': widget.userId},
-      ]);
+      // Reuse an existing one-to-one conversation before creating a new one.
+      final mine = await client.from('conversation_members').select('conversation_id').eq('user_id', uid);
+      final mineIds = mine.map((row) => row['conversation_id'].toString()).toList();
+      String? conversationId;
+      if (mineIds.isNotEmpty) {
+        final theirs = await client.from('conversation_members').select('conversation_id')
+          .eq('user_id', widget.userId).inFilter('conversation_id', mineIds);
+        final sharedIds = theirs.map((row) => row['conversation_id'].toString()).toSet().toList();
+        if (sharedIds.isNotEmpty) {
+          final direct = await client.from('conversations').select('id')
+            .eq('is_group', false).inFilter('id', sharedIds).limit(1);
+          if (direct.isNotEmpty) conversationId = direct.first['id'].toString();
+        }
+      }
+      if (conversationId == null) {
+        final conversation = await client.from('conversations').insert({
+          'created_by': uid, 'is_group': false,
+        }).select('id').single();
+        conversationId = conversation['id'].toString();
+        await client.from('conversation_members').insert([
+          {'conversation_id': conversationId, 'user_id': uid},
+          {'conversation_id': conversationId, 'user_id': widget.userId},
+        ]);
+      }
       if (!mounted) return;
       await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(
         conversationId: conversationId,
