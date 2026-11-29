@@ -6491,8 +6491,6 @@ class _SettingsPageState extends State<SettingsPage> {
             MapEntry('everyone','الجميع'), MapEntry('followers','المتابعون فقط'), MapEntry('none','لا أحد')])),
       if (_matches('الكلمات المخفية إخفاء الكلمات'))
         _settingTile(icon: Icons.filter_alt_outlined, title: 'الكلمات المخفية', subtitle: 'إخفاء التعليقات التي تحتوي كلمات تختارها', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HiddenWordsPage()))),
-      if (_matches('الكلمات المخفية إخفاء الكلمات'))
-        _settingTile(icon: Icons.filter_alt_outlined, title: 'الكلمات المخفية', subtitle: 'إخفاء التعليقات التي تحتوي كلمات تختارها', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HiddenWordsPage()))),
       if (_matches('الرسائل مراسلتك'))
         _settingTile(icon: Icons.mail_outline_rounded, title: 'من يستطيع مراسلتك؟',
           subtitle: {'everyone':'الجميع','following':'الحسابات التي تتابعها فقط','none':'لا أحد'}[_messagesPermission]!,
@@ -8549,6 +8547,8 @@ class _SettingsPageState extends State<SettingsPage> {
           subtitle: {'everyone':'الجميع','followers':'المتابعون فقط','none':'لا أحد'}[_commentsPermission]!,
           onTap: () => _choosePrivacyOption('صلاحية التعليقات', 'comments_permission', _commentsPermission, const [
             MapEntry('everyone','الجميع'), MapEntry('followers','المتابعون فقط'), MapEntry('none','لا أحد')])),
+      if (_matches('الكلمات المخفية إخفاء الكلمات'))
+        _settingTile(icon: Icons.filter_alt_outlined, title: 'الكلمات المخفية', subtitle: 'إخفاء التعليقات التي تحتوي كلمات تختارها', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HiddenWordsPage()))),
       if (_matches('الرسائل مراسلتك'))
         _settingTile(icon: Icons.mail_outline_rounded, title: 'من يستطيع مراسلتك؟',
           subtitle: {'everyone':'الجميع','following':'الحسابات التي تتابعها فقط','none':'لا أحد'}[_messagesPermission]!,
