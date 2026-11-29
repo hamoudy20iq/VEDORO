@@ -5487,6 +5487,29 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                   ),
                   Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 2),
+                    child: FutureBuilder<List<Map<String, dynamic>>>(
+                      future: Supabase.instance.client.from('profile_views').select('id')
+                        .eq('profile_id', user!.id).order('viewed_at', ascending: false).limit(100),
+                      builder: (context, snap) => Align(
+                        alignment: Alignment.centerRight,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileViewsPage())),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              const Icon(Icons.visibility_outlined, size: 13, color: accent),
+                              const SizedBox(width: 4),
+                              Text('زيارات الملف الشخصي • ${snap.data?.length ?? 0}',
+                                style: const TextStyle(fontSize: 9, color: Colors.white54)),
+                            ]),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
                     padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
