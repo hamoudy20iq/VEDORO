@@ -5587,6 +5587,168 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 }
 
+class AccountCenterPage extends StatefulWidget {
+  const AccountCenterPage({super.key, required this.onEditProfile});
+  final VoidCallback onEditProfile;
+  @override
+  State<AccountCenterPage> createState() => _AccountCenterPageState();
+}
+
+class _AccountCenterPageState extends State<AccountCenterPage> {
+  late Future<Map<String, dynamic>?> _profile;
+  @override
+  void initState() {
+    super.initState();
+    final user = Supabase.instance.client.auth.currentUser;
+    _profile = user == null
+        ? Future.value(null)
+        : Supabase.instance.client.from('profiles')
+            .select('username, display_name, avatar_path')
+            .eq('id', user.id).maybeSingle();
+  }
+
+  void _info(String title, String body) {
+    showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(title), content: Text(body),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً'))],
+    ));
+  }
+
+  Widget _centerTile({
+    required IconData icon, required String title, required String subtitle,
+    required VoidCallback onTap,
+  }) => ListTile(
+    minVerticalPadding: 13,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+    leading: Icon(icon, color: accent, size: 27),
+    title: Text(title, textAlign: TextAlign.right,
+      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+    subtitle: Text(subtitle, textAlign: TextAlign.right,
+      style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .58))),
+    trailing: const Icon(Icons.chevron_left_rounded, color: Colors.white54, size: 24),
+    onTap: onTap,
+  );
+
+  Widget _group(List<Widget> children) => Container(
+    margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surface.withValues(alpha: .70),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: accent.withValues(alpha: .24)),
+    ),
+    child: Column(children: [
+      for (var i = 0; i < children.length; i++) ...[
+        children[i],
+        if (i != children.length - 1)
+          Divider(height: 1, indent: 15, endIndent: 15,
+            color: Theme.of(context).dividerColor.withValues(alpha: .35)),
+      ],
+    ]),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final user = Supabase.instance.client.auth.currentUser;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('مركز الحسابات', style: TextStyle(fontWeight: FontWeight.w800)),
+        centerTitle: true,
+        leading: IconButton(
+          tooltip: 'إغلاق',
+          icon: const Icon(Icons.close_rounded),
+          onPressed: () => Navigator.maybePop(context),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 28),
+        children: [
+          const SizedBox(height: 12),
+          const Icon(Icons.hub_rounded, color: accent, size: 38),
+          const SizedBox(height: 8),
+          const Center(child: Text('مركز الحسابات',
+            style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900))),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 10),
+            child: Text(
+              'يمكنك إدارة معلومات حسابك وتجربتك وإعدادات الأمان والخصوصية في VEDORO من مكان واحد.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, height: 1.6,
+                color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .72)),
+            ),
+          ),
+          Container(
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 2),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: accent.withValues(alpha: .45)),
+              color: Theme.of(context).colorScheme.surface.withValues(alpha: .65),
+            ),
+            child: FutureBuilder<Map<String, dynamic>?>(
+              future: _profile,
+              builder: (context, snapshot) {
+                final p = snapshot.data ?? {};
+                final username = (p['username'] ?? user?.email?.split('@').first ?? 'مستخدم').toString();
+                final displayName = (p['display_name'] ?? username).toString();
+                final path = p['avatar_path']?.toString();
+                return ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  leading: VedoroAvatar(path: path, radius: 27),
+                  title: const Text('الملفات الشخصية والتفاصيل الشخصية',
+                    textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Padding(
+                    padding: const EdgeInsets.only(top: 5),
+                    child: Text('$displayName  •  @$username\nملف شخصي واحد',
+                      textAlign: TextAlign.right, style: const TextStyle(height: 1.5)),
+                  ),
+                  trailing: const Icon(Icons.chevron_left_rounded, color: Colors.white54),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => AccountCenterPage(onEditProfile: widget.onEditProfile))),
+                );
+              },
+            ),
+          ),
+          _group([
+            _centerTile(icon: Icons.shield_outlined, title: 'كلمة السر والأمان',
+              subtitle: 'تغيير كلمة المرور ومراجعة جلسة الدخول',
+              onTap: () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => const AccountSecurityPage()))),
+            _centerTile(icon: Icons.hub_outlined, title: 'التجارب المتصلة',
+              subtitle: 'إدارة ميزات VEDORO والربط بين خدمات التطبيق',
+              onTap: () => _info('التجارب المتصلة',
+                'ستظهر هنا الخدمات والتجارب المرتبطة بحساب VEDORO عند توفرها.')),
+            _centerTile(icon: Icons.admin_panel_settings_outlined, title: 'المعلومات والأذونات الخاصة بك',
+              subtitle: 'مراجعة معلوماتك وأذونات التطبيق',
+              onTap: () => _info('المعلومات والأذونات الخاصة بك',
+                'يمكنك إدارة أذونات الكاميرا والميكروفون والصور والموقع من إعدادات جهازك.')),
+            _centerTile(icon: Icons.campaign_outlined, title: 'تفضيلات الإعلانات',
+              subtitle: 'إدارة تفضيلات المحتوى الترويجي داخل VEDORO',
+              onTap: () => _info('تفضيلات الإعلانات',
+                'لا تتوفر حالياً إعدادات إعلانات مخصصة في VEDORO.')),
+            _centerTile(icon: Icons.account_balance_wallet_outlined, title: 'محفظة VEDORO',
+              subtitle: 'الرصيد والجواهر والهدايا وطلبات الشحن',
+              onTap: () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => const GemWalletPage()))),
+            _centerTile(icon: Icons.photo_library_outlined, title: 'معرض الوسائط الخاص بك',
+              subtitle: 'إدارة الفيديوهات والمنشورات التي شاركتها',
+              onTap: () => _info('معرض الوسائط الخاص بك',
+                'يمكنك مشاهدة منشوراتك وفيديوهاتك من تبويب الملف الشخصي.')),
+          ]),
+          _group([
+            _centerTile(icon: Icons.manage_accounts_outlined, title: 'إدارة الحسابات',
+              subtitle: 'معلومات الحساب والخصوصية وإعدادات الحساب',
+              onTap: () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => SettingsPage(onEditProfile: widget.onEditProfile)))),
+          ]),
+          const SizedBox(height: 16),
+          Center(child: Text('VEDORO',
+            style: TextStyle(color: accent.withValues(alpha: .8),
+              fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 2))),
+        ],
+      ),
+    );
+  }
+}
+
 class AccountInformationPage extends StatefulWidget {
   const AccountInformationPage({super.key, required this.onEditProfile});
   final VoidCallback onEditProfile;
