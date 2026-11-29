@@ -3037,7 +3037,7 @@ class _StoryInteractionPanelState extends State<_StoryInteractionPanel> {
   @override
   void initState() { super.initState(); _future = _load(); }
   Future<Map<String, dynamic>?> _load() async => await Supabase.instance.client
-    .from('story_interactions').select('id, interaction_type, prompt, options, correct_answer, decoration')
+    .from('story_interactions').select('id, interaction_type, prompt, options, decoration')
     .eq('story_id', widget.storyId).maybeSingle();
 
   Future<void> _create() async {
@@ -3080,12 +3080,19 @@ class _StoryInteractionPanelState extends State<_StoryInteractionPanel> {
     }
     setState(() => _busy = true);
     try {
-      await Supabase.instance.client.from('story_interactions').upsert({
+      final interaction = await Supabase.instance.client.from('story_interactions').upsert({
         'story_id': widget.storyId, 'owner_id': Supabase.instance.client.auth.currentUser!.id,
         'interaction_type': type, 'prompt': prompt.text.trim(), 'options': opts,
-        'correct_answer': type == 'quiz' ? answer.text.trim() : null,
         'decoration': decoration.text.trim().isEmpty ? null : decoration.text.trim(),
-      }, onConflict: 'story_id');
+      }, onConflict: 'story_id').select('id').single();
+      if (type == 'quiz') {
+        await Supabase.instance.client.from('story_interaction_keys').upsert({
+          'interaction_id': interaction['id'], 'owner_id': Supabase.instance.client.auth.currentUser!.id,
+          'correct_answer': answer.text.trim(),
+        }, onConflict: 'interaction_id');
+      } else {
+        await Supabase.instance.client.from('story_interaction_keys').delete().eq('interaction_id', interaction['id']);
+      }
       if (mounted) setState(() => _future = _load());
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر إضافة التفاعل: $e')));
@@ -3141,7 +3148,15 @@ class _StoryInteractionPanelState extends State<_StoryInteractionPanel> {
                     style: OutlinedButton.styleFrom(foregroundColor: mine == option ? accent : Colors.white),
                     child: Text(option))).toList()),
               if (type == 'quiz' && mine != null)
-                Text(mine == item['correct_answer'] ? 'إجابة صحيحة 🎉' : 'إجابة غير صحيحة، بالتوفيق بالمرة القادمة', style: const TextStyle(color: accent)),
+                FutureBuilder<bool>(
+                  future: Supabase.instance.client.rpc('check_story_quiz_answer', params: {
+                    'p_interaction_id': item['id'], 'p_answer': mine,
+                  }).then((value) => value == true),
+                  builder: (context, result) => result.hasData
+                    ? Text(result.data! ? 'إجابة صحيحة 🎉' : 'إجابة غير صحيحة، بالتوفيق بالمرة القادمة',
+                        style: TextStyle(color: result.data! ? accent : Colors.orangeAccent))
+                    : const SizedBox(height: 14, width: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                ),
               if (widget.isOwner) TextButton.icon(onPressed: _create, icon: const Icon(Icons.edit, size: 15), label: const Text('تعديل التفاعل')),
             ]),
           );
