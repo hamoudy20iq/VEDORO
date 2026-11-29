@@ -5484,7 +5484,6 @@ class _ProfilePageState extends State<ProfilePage> {
                         return Card(
                           color: Theme.of(context).colorScheme.surface,
                           child: ListTile(
-                            leading: const Icon(Icons.visibility_outlined, color: accent),
                             dense: true,
                             visualDensity: const VisualDensity(horizontal: 0, vertical: -3),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
