@@ -1410,7 +1410,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     refreshSheet(() => commentsLoading = true);
     try {
       final client = Supabase.instance.client;
-      final rows = await client.from('comments').select('id, body, author_id, parent_comment_id, created_at')
+      final rows = await client.from('comments').select('id, body, author_id, parent_comment_id, created_at, media_path, media_type')
           .eq('post_id', postId).order('created_at', ascending: true).limit(100);
       final authorIds = rows.map((row) => row['author_id'].toString()).toSet().toList();
       final commentIds = rows.map((row) => row['id'].toString()).toList();
@@ -1430,13 +1430,127 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
         return <String, dynamic>{...Map<String, dynamic>.from(row),
           'username': byId[row['author_id'].toString()]?['username'] ?? 'user',
           'avatar_path': byId[row['author_id'].toString()]?['avatar_path'],
-          'like_count': counts[id] ?? 0, 'is_liked': mine.contains(id)};
+          'like_count': counts[id] ?? 0, 'is_liked': mine.contains(id),
+          'media_url': row['media_path'] == null ? null : client.storage.from('vedoro-comment-media').getPublicUrl(row['media_path'].toString())};
       }));
     } catch (e) {
       if (mounted) _showActionError('تعذر تحميل التعليقات: $e');
     } finally {
       refreshSheet(() => commentsLoading = false);
     }
+  }
+
+  static const _vedoroEmojiPack = ['😀','😂','🥹','😍','🥰','😘','😎','🤩','😭','🥺','😡','🤔','😴','🤗','🫶','❤️','💜','💙','💚','💛','🖤','🤍','🔥','✨','🎉','👏','🙏','💎','🌹','🦅','☕','🚀'];
+
+  Future<void> _sendMediaComment(String mediaPath, String mediaType, StateSetter refreshSheet) async {
+    final postId = widget.video.postId;
+    final user = Supabase.instance.client.auth.currentUser;
+    if (postId == null || user == null) return;
+    try {
+      await Supabase.instance.client.from('comments').insert({
+        'post_id': postId, 'author_id': user.id,
+        'body': mediaType == 'emoji' ? mediaPath : (mediaType == 'sticker' ? 'ملصق' : 'وسائط'),
+        'media_path': mediaType == 'emoji' ? null : mediaPath,
+        'media_type': mediaType,
+        if (_replyTo != null) 'parent_comment_id': _replyTo!['id'],
+      });
+      _replyTo = null;
+      await _loadComments(refreshSheet);
+      if (mounted) setState(() => commentCount++);
+      refreshSheet(() {});
+    } catch (e) {
+      if (mounted) _showActionError('تعذر إرسال التعليق: $e');
+    }
+  }
+
+  Future<void> _pickCommentMedia(StateSetter refreshSheet, {bool gifOnly = false}) async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return;
+    try {
+      final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+      if (picked == null) return;
+      final ext = picked.name.toLowerCase().split('.').last;
+      final isGif = ext == 'gif';
+      if (gifOnly && !isGif) {
+        if (mounted) _showActionError('اختَر ملف GIF متحرك حتى ترسله كصورة متحركة.');
+        return;
+      }
+      final mime = isGif ? 'image/gif' : (ext == 'png' ? 'image/png' : (ext == 'webp' ? 'image/webp' : 'image/jpeg'));
+      final path = '${user.id}/${DateTime.now().microsecondsSinceEpoch}.${isGif ? 'gif' : (ext == 'png' || ext == 'webp' ? ext : 'jpg')}';
+      await Supabase.instance.client.storage.from('vedoro-comment-media').upload(
+        path, File(picked.path), fileOptions: FileOptions(contentType: mime, upsert: false),
+      );
+      await _sendMediaComment(path, isGif ? 'gif' : 'image', refreshSheet);
+    } catch (e) {
+      if (mounted) _showActionError('تعذر رفع الصورة: $e');
+    }
+  }
+
+  Future<void> _showVedoroEmojiPicker(StateSetter refreshSheet) async {
+    await showModalBottomSheet(
+      context: context, backgroundColor: Theme.of(context).colorScheme.surface,
+      builder: (ctx) => SafeArea(child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('سمايلات VEDORO 💜', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 12),
+          Wrap(spacing: 12, runSpacing: 12, children: _vedoroEmojiPack.map((emoji) =>
+            InkWell(onTap: () { Navigator.pop(ctx); _sendMediaComment(emoji, 'emoji', refreshSheet); },
+              child: SizedBox(width: 42, height: 42, child: Center(child: Text(emoji, style: const TextStyle(fontSize: 28))))),
+          ).toList()),
+        ]),
+      )),
+    );
+  }
+
+  Future<void> _showMyStickers(StateSetter refreshSheet) async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return;
+    Future<List<Map<String, dynamic>>> loadStickers() async {
+      final rows = await Supabase.instance.client.from('user_stickers')
+        .select('id, media_path').eq('user_id', user.id).order('created_at', ascending: false);
+      return rows.map((x) => Map<String, dynamic>.from(x)).toList();
+    }
+    try {
+      var stickers = await loadStickers();
+      if (!mounted) return;
+      await showModalBottomSheet(
+        context: context, isScrollControlled: true,
+        backgroundColor: Theme.of(context).colorScheme.surface, showDragHandle: true,
+        builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) => SafeArea(
+          child: SizedBox(height: MediaQuery.of(ctx).size.height * .55,
+            child: Column(children: [
+              const Text('ملصقاتي الخاصة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              Padding(padding: const EdgeInsets.all(12), child: OutlinedButton.icon(
+                onPressed: () async {
+                  try {
+                    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+                    if (picked == null) return;
+                    final ext = picked.name.toLowerCase().split('.').last;
+                    final isGif = ext == 'gif';
+                    final mime = isGif ? 'image/gif' : (ext == 'png' ? 'image/png' : (ext == 'webp' ? 'image/webp' : 'image/jpeg'));
+                    final path = '${user.id}/stickers/${DateTime.now().microsecondsSinceEpoch}.${isGif ? 'gif' : (ext == 'png' || ext == 'webp' ? ext : 'jpg')}';
+                    await Supabase.instance.client.storage.from('vedoro-comment-media').upload(path, File(picked.path), fileOptions: FileOptions(contentType: mime));
+                    await Supabase.instance.client.from('user_stickers').insert({'user_id': user.id, 'media_path': path});
+                    stickers = await loadStickers();
+                    refresh(() {});
+                  } catch (e) { if (mounted) _showActionError('تعذر إنشاء الملصق: $e'); }
+                },
+                icon: const Icon(Icons.add_photo_alternate_outlined), label: const Text('إنشاء ملصق من صوري'),
+              )),
+              Expanded(child: stickers.isEmpty
+                ? const Center(child: Text('ما عندك ملصقات بعد، أنشئ أول ملصق من صورك'))
+                : GridView.builder(padding: const EdgeInsets.all(12), gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, crossAxisSpacing: 10, mainAxisSpacing: 10), itemCount: stickers.length, itemBuilder: (_, i) {
+                    final path = stickers[i]['media_path'].toString();
+                    final url = Supabase.instance.client.storage.from('vedoro-comment-media').getPublicUrl(path);
+                    return InkWell(onTap: () { Navigator.pop(ctx); _sendMediaComment(path, 'sticker', refreshSheet); },
+                      child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(url, fit: BoxFit.cover)));
+                  })),
+            ]),
+          ),
+        )),
+      );
+    } catch (e) { if (mounted) _showActionError('تعذر تحميل ملصقاتك: $e'); }
   }
 
   Future<void> _sendComment(String value, StateSetter refreshSheet) async {
@@ -1598,7 +1712,14 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
                           title: Text('@${item['username']}', style: const TextStyle(color: Colors.white60, fontSize: 11)),
                           subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             if (reply) const Text('رد على تعليق', style: TextStyle(color: accent, fontSize: 10)),
-                            Text(item['body'].toString()),
+                            if (item['media_type'] == 'emoji')
+                              Text(item['body'].toString(), style: const TextStyle(fontSize: 30))
+                            else if (item['media_url'] != null)
+                              Padding(padding: const EdgeInsets.only(top: 5, bottom: 4),
+                                child: ClipRRect(borderRadius: BorderRadius.circular(12),
+                                  child: Image.network(item['media_url'].toString(), width: 150, height: 150, fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined))))
+                            else Text(item['body'].toString()),
                             Row(children: [
                               TextButton.icon(
                                 onPressed: () {
@@ -1631,10 +1752,14 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 8, 14, 18),
                   child: Row(children: [
+                    IconButton(tooltip: 'السمايلات', onPressed: () => _showVedoroEmojiPicker(refreshSheet), icon: const Icon(Icons.emoji_emotions_outlined, color: accent)),
+                    IconButton(tooltip: 'صورة', onPressed: () => _pickCommentMedia(refreshSheet), icon: const Icon(Icons.image_outlined, color: accent)),
+                    IconButton(tooltip: 'GIF', onPressed: () => _pickCommentMedia(refreshSheet, gifOnly: true), icon: const Icon(Icons.gif_box_outlined, color: accent)),
+                    IconButton(tooltip: 'ملصقاتي', onPressed: () => _showMyStickers(refreshSheet), icon: const Icon(Icons.sticky_note_2_outlined, color: accent)),
                     Expanded(child: TextField(controller: input, textInputAction: TextInputAction.send, onSubmitted: (_) async {
                       final value = input.text.trim();
                       if (value.isNotEmpty) { input.clear(); await _sendComment(value, refreshSheet); }
-                    }, decoration: InputDecoration(hintText: 'اكتب تعليقاً أو @اسم المستخدم...', filled: true, fillColor: Colors.white10, border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none)))),
+                    }, decoration: InputDecoration(hintText: 'اكتب تعليقاً...', filled: true, fillColor: Colors.white10, border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none)))),
                     IconButton(onPressed: () async {
                       final value = input.text.trim();
                       if (value.isNotEmpty) { input.clear(); await _sendComment(value, refreshSheet); }
