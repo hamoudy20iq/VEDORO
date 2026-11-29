@@ -832,11 +832,6 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
                 _feedModeTabs(),
                 IconButton(tooltip: 'بحث واستكشاف', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExplorePage())), icon: const Icon(Icons.search_rounded, color: Colors.white, size: 25)),
               ]),
-              FilledButton.tonalIcon(
-                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BoshnawPage())),
-                icon: const Icon(Icons.camera_alt_rounded, size: 18),
-                label: const Text('BOS HNAW'),
-              ),
             ]),
           ),
           const Spacer(),
@@ -3930,7 +3925,11 @@ class _MessagesPageState extends State<MessagesPage> {
   Widget build(BuildContext context) => SafeArea(child: Column(children: [
     Padding(padding: const EdgeInsets.fromLTRB(20, 18, 16, 10), child: Row(children: [
       const Expanded(child: Text('الرسائل', style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold))),
-      
+        IconButton(
+          tooltip: 'BOS HNAW',
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BoshnawPage())),
+          icon: const Icon(Icons.camera_alt_rounded, color: accent),
+        ),
         IconButton(onPressed: () => setState(() => _chats = _loadChats()), icon: const Icon(Icons.refresh_rounded), tooltip: 'تحديث المحادثات'),
         IconButton(onPressed: _newGroup, icon: const Icon(Icons.group_add_outlined, color: accent), tooltip: 'إنشاء مجموعة'),
         IconButton(onPressed: _newChat, icon: const Icon(Icons.edit_square, color: accent), tooltip: 'محادثة جديدة'),
