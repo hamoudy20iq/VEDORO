@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
-import 'package:filmkit/filmkit.dart';
+import 'package:filmkit/filmkit.dart' as filmkit;
 import 'package:gal/gal.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:record/record.dart';
@@ -347,6 +347,9 @@ class _CreateVideoSheetState extends State<CreateVideoSheet> {
   VideoPlayerController? _preview;
   bool _busy = false;
   bool _editing = false;
+  bool _savingDraft = false;
+  String? _activeDraftId;
+  String? _activeDraftPath;
   File get _uploadFile => _editedVideo ?? File(_video!.path);
 
   @override
@@ -386,7 +389,7 @@ class _CreateVideoSheetState extends State<CreateVideoSheet> {
     if (_video == null || _editing || _busy) return;
     setState(() => _editing = true);
     try {
-      final result = await FilmkitEditor.open(context, path: _uploadFile.path);
+      final result = await filmkit.FilmkitEditor.open(context, path: _uploadFile.path);
       if (!mounted || result == null) return;
       final output = result.export;
       if (output == null || !await File(output.path).exists()) { _error('لم يتم تصدير الفيديو المعدّل.'); return; }
@@ -396,6 +399,74 @@ class _CreateVideoSheetState extends State<CreateVideoSheet> {
         const SnackBar(content: Text('تم تطبيق التعديلات وتجهيز الفيديو للنشر 💜')));
     } catch (e) { _error('تعذر فتح محرر الفيديو: $e'); }
     finally { if (mounted) setState(() => _editing = false); }
+  }
+
+  Future<void> _saveDraft() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null || _savingDraft || _busy) return;
+    setState(() => _savingDraft = true);
+    final client = Supabase.instance.client;
+    String? uploadedPath;
+    try {
+      final draftId = _activeDraftId ?? DateTime.now().microsecondsSinceEpoch.toString();
+      if (_video != null) {
+        final ext = _uploadFile.path.split('.').last.toLowerCase();
+        uploadedPath = '${user.id}/$draftId.$ext';
+        await client.storage.from('vedoro-drafts').upload(uploadedPath!, _uploadFile,
+          fileOptions: FileOptions(contentType: ext == 'mov' ? 'video/quicktime' : 'video/mp4', upsert: true));
+      }
+      final values = <String, dynamic>{
+        if (_activeDraftId != null) 'id': _activeDraftId,
+        'user_id': user.id, 'caption': _caption.text.trim(), 'media_type': 'video',
+        'media_path': uploadedPath ?? _activeDraftPath,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      };
+      final row = await client.from('post_drafts').upsert(values).select('id').single();
+      _activeDraftId = row['id'].toString();
+      _activeDraftPath = uploadedPath ?? _activeDraftPath;
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ المسودة بأمان 💜')));
+    } catch (e) {
+      if (uploadedPath != null) { try { await client.storage.from('vedoro-drafts').remove([uploadedPath]); } catch (_) {} }
+      _error('تعذر حفظ المسودة: $e');
+    } finally { if (mounted) setState(() => _savingDraft = false); }
+  }
+
+  Future<void> _openDrafts() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) return;
+    try {
+      final rows = await client.from('post_drafts').select('id, caption, media_path, updated_at')
+        .eq('user_id', user.id).order('updated_at', ascending: false).limit(30);
+      if (!mounted) return;
+      final selected = await showModalBottomSheet<Map<String, dynamic>>(
+        context: context, showDragHandle: true, isScrollControlled: true,
+        builder: (ctx) => SafeArea(child: SizedBox(height: 420, child: Column(children: [
+          const ListTile(title: Text('مسوداتي', style: TextStyle(fontWeight: FontWeight.bold))),
+          Expanded(child: rows.isEmpty ? const Center(child: Text('ما عندك مسودات بعد')) : ListView(children: rows.map((row) => ListTile(
+            leading: const Icon(Icons.video_library_outlined, color: accent),
+            title: Text((row['caption'] ?? '').toString().isEmpty ? 'مسودة فيديو' : row['caption'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(row['updated_at'].toString().substring(0, 10)),
+            onTap: () => Navigator.pop(ctx, Map<String, dynamic>.from(row)),
+          )).toList())),
+        ]))),
+      );
+      if (selected == null || !mounted) return;
+      final path = selected['media_path']?.toString();
+      String? localPath;
+      if (path != null && path.isNotEmpty) {
+        final bytes = await client.storage.from('vedoro-drafts').download(path);
+        localPath = '${Directory.systemTemp.path}/vedoro_draft_${selected['id']}.mp4';
+        await File(localPath).writeAsBytes(bytes, flush: true);
+      }
+      _caption.text = (selected['caption'] ?? '').toString();
+      _activeDraftId = selected['id'].toString();
+      _activeDraftPath = path;
+      if (localPath != null) {
+        setState(() { _video = XFile(localPath!); _editedVideo = null; });
+        await _setPreview(localPath);
+      } else { setState(() { _video = null; _editedVideo = null; }); }
+    } catch (e) { _error('تعذر فتح المسودات: $e'); }
   }
 
   Future<void> _upload() async {
@@ -416,6 +487,10 @@ class _CreateVideoSheetState extends State<CreateVideoSheet> {
         'media_path': path, 'visibility': 'public', 'moderation_status': 'approved',
         if (widget.audioSourcePostId != null) 'audio_source_post_id': widget.audioSourcePostId,
       });
+      if (_activeDraftId != null) {
+        try { await Supabase.instance.client.from('post_drafts').delete().eq('id', _activeDraftId!).eq('user_id', user.id); } catch (_) {}
+        if (_activeDraftPath != null) { try { await Supabase.instance.client.storage.from('vedoro-drafts').remove([_activeDraftPath!]); } catch (_) {} }
+      }
       if (!mounted) return;
       Navigator.pop(context); widget.onUploaded();
     } catch (e) {
@@ -442,7 +517,9 @@ class _CreateVideoSheetState extends State<CreateVideoSheet> {
           centerTitle: true,
           leading: IconButton(icon: const Icon(Icons.close_rounded),
             onPressed: _busy ? null : () => Navigator.pop(context)),
-          actions: [TextButton(
+          actions: [
+            TextButton(onPressed: _busy || _savingDraft ? null : _openDrafts, child: const Text('مسوداتي')),
+            TextButton(
             onPressed: _video == null || _busy || _editing ? null : _upload,
             child: _busy ? const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)) : const Text('نشر'))],
         ),
@@ -514,6 +591,11 @@ class _CreateVideoSheetState extends State<CreateVideoSheet> {
               : null),
           ]),
           const SizedBox(height:18),
+          OutlinedButton.icon(onPressed:_busy||_editing||_savingDraft?null:_saveDraft,
+            icon:_savingDraft?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.bookmark_add_outlined),
+            label:Text(_savingDraft?'جارٍ حفظ المسودة...':'حفظ كمسودة'),
+            style:OutlinedButton.styleFrom(minimumSize:const Size.fromHeight(48))),
+          const SizedBox(height:10),
           FilledButton.icon(onPressed:_video==null||_busy||_editing?null:_upload,
             icon:const Icon(Icons.publish_rounded),label:Text(_busy?'جارٍ الرفع...':'نشر الفيديو'),
             style:FilledButton.styleFrom(backgroundColor:accent,foregroundColor:Colors.white,
