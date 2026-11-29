@@ -41,14 +41,22 @@ class _AuthenticatedHomeState extends State<AuthenticatedHome> {
     final user = _supabase.auth.currentUser;
     if (user == null) return;
     final metadata = user.userMetadata ?? {};
-    final username = (metadata['username'] ?? '').toString().trim().toLowerCase();
-    final displayName = (metadata['display_name'] ?? '').toString().trim();
-    if (username.isEmpty) return;
+    final metadataUsername = (metadata['username'] ?? '').toString().trim().toLowerCase();
+    final metadataName = (metadata['display_name'] ?? '').toString().trim();
     try {
-      await _supabase.from('profiles').update({
-        'username': username,
-        if (displayName.isNotEmpty) 'display_name': displayName,
-      }).eq('id', user.id);
+      final current = await _supabase.from('profiles')
+        .select('username, display_name').eq('id', user.id).maybeSingle();
+      if (current == null) return;
+      final updates = <String, dynamic>{};
+      if ((current['username'] ?? '').toString().trim().isEmpty && metadataUsername.isNotEmpty) {
+        updates['username'] = metadataUsername;
+      }
+      if ((current['display_name'] ?? '').toString().trim().isEmpty && metadataName.isNotEmpty) {
+        updates['display_name'] = metadataName;
+      }
+      if (updates.isNotEmpty) {
+        await _supabase.from('profiles').update(updates).eq('id', user.id);
+      }
     } catch (_) {}
   }
 
