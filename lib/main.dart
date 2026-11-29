@@ -2360,7 +2360,14 @@ class _StoryTrayState extends State<StoryTray> {
       ])),
     );
     if (choice == null || !mounted) return;
-    final closeFriendsOnly = choice.endsWith('_close');
+    var closeFriendsOnly = choice.endsWith('_close');
+    if (!closeFriendsOnly) {
+      try {
+        final setting = await Supabase.instance.client.from('profiles')
+          .select('story_default_audience').eq('id', user.id).maybeSingle();
+        closeFriendsOnly = setting?['story_default_audience'] == 'close_friends';
+      } catch (_) {}
+    }
     final mediaChoice = choice.startsWith('image') ? 'image' : 'video';
 
     XFile? picked;
