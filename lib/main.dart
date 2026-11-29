@@ -5052,6 +5052,75 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
     return {'profile': profile, 'following': follows.isNotEmpty, 'posts': posts.length, 'followers': followers.length};
   }
 
+  void _profileNotice(String message) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _profileActions(Map<String, dynamic> p) async {
+    final username = (p['username'] ?? 'user').toString();
+    final displayName = (p['display_name'] ?? username).toString();
+    final link = 'https://vedoro.com/profile/' + widget.userId;
+    await showModalBottomSheet<void>(context: context, showDragHandle: true,
+      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const ListTile(title: Text('خيارات الحساب')),
+        ListTile(leading: const Icon(Icons.share_outlined), title: const Text('مشاركة الحساب'), onTap: () async {
+          Navigator.pop(ctx);
+          await SharePlus.instance.share(ShareParams(text: displayName + ' (@' + username + ') على VEDORO\n' + link));
+        }),
+        ListTile(leading: const Icon(Icons.link), title: const Text('نسخ رابط الحساب'), onTap: () async {
+          await Clipboard.setData(ClipboardData(text: link));
+          if (ctx.mounted) Navigator.pop(ctx);
+          _profileNotice('تم نسخ رابط الحساب');
+        }),
+        const Divider(height: 1),
+        ListTile(leading: const Icon(Icons.block, color: Colors.red), title: const Text('حظر الحساب'), onTap: () { Navigator.pop(ctx); _blockProfileAccount(); }),
+        ListTile(leading: const Icon(Icons.person_remove_alt_1_outlined), title: const Text('تقييد الحساب'), onTap: () { Navigator.pop(ctx); _restrictProfileAccount(); }),
+        ListTile(leading: const Icon(Icons.flag_outlined, color: Colors.red), title: const Text('الإبلاغ عن الحساب'), onTap: () { Navigator.pop(ctx); _reportProfileAccount(); }),
+      ])));
+  }
+
+  Future<void> _blockProfileAccount() async {
+    final uid = Supabase.instance.client.auth.currentUser?.id;
+    if (uid == null) { _profileNotice('سجّل الدخول أولاً'); return; }
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('حظر هذا الحساب؟'), content: const Text('سيتم منع التفاعل والتواصل بين الحسابين.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حظر'))]));
+    if (ok != true) return;
+    try {
+      await Supabase.instance.client.from('user_blocks').insert({'blocker_id': uid, 'blocked_id': widget.userId});
+      _profileNotice('تم حظر الحساب');
+      if (mounted) Navigator.pop(context);
+    } catch (e) { _profileNotice(e.toString().contains('23505') ? 'هذا الحساب محظور بالفعل' : 'تعذر الحظر: ' + e.toString()); }
+  }
+
+  Future<void> _restrictProfileAccount() async {
+    final uid = Supabase.instance.client.auth.currentUser?.id;
+    if (uid == null) { _profileNotice('سجّل الدخول أولاً'); return; }
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('تقييد هذا الحساب؟'), content: const Text('سيتم تقييد تفاعل هذا الحساب معك دون حظره.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تقييد'))]));
+    if (ok != true) return;
+    try {
+      await Supabase.instance.client.from('user_restrictions').insert({'restrictor_id': uid, 'restricted_id': widget.userId});
+      _profileNotice('تم تقييد الحساب');
+    } catch (e) { _profileNotice(e.toString().contains('23505') ? 'هذا الحساب مقيّد بالفعل' : 'تعذر التقييد: ' + e.toString()); }
+  }
+
+  Future<void> _reportProfileAccount() async {
+    final uid = Supabase.instance.client.auth.currentUser?.id;
+    if (uid == null) { _profileNotice('سجّل الدخول أولاً'); return; }
+    const reasons = ['انتحال شخصية', 'إزعاج أو تنمّر', 'احتيال أو محتوى مضلل', 'نشر محتوى مخالف', 'سبب آخر'];
+    final reason = await showModalBottomSheet<String>(context: context, showDragHandle: true,
+      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const ListTile(title: Text('الإبلاغ عن الحساب')),
+        ...reasons.map((r) => ListTile(title: Text(r), onTap: () => Navigator.pop(ctx, r))),
+      ])));
+    if (reason == null) return;
+    try {
+      await Supabase.instance.client.from('profile_reports').insert({'reporter_id': uid, 'reported_user_id': widget.userId, 'reason': reason});
+      _profileNotice('وصل بلاغ الحساب. شكراً لمساعدتنا.');
+    } catch (e) { _profileNotice(e.toString().contains('23505') ? 'سبق وأبلغت عن هذا الحساب' : 'تعذر إرسال البلاغ: ' + e.toString()); }
+  }
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('الملف الشخصي')),
@@ -5079,6 +5148,23 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
             _ProfileStat(value: '${data['posts']}', label: 'منشورات'),
             _ProfileStat(value: '${data['followers']}', label: 'المتابعون'),
           ]),
+          Row(children: [
+            Expanded(child: FilledButton(onPressed: () async {
+              final uid = Supabase.instance.client.auth.currentUser?.id;
+              if (uid == null) { _profileNotice('سجّل الدخول أولاً'); return; }
+              try {
+                if (data['following'] == true) {
+                  await Supabase.instance.client.from('follows').delete().eq('follower_id', uid).eq('followed_id', widget.userId);
+                } else {
+                  await Supabase.instance.client.from('follows').insert({'follower_id': uid, 'followed_id': widget.userId});
+                }
+                if (mounted) setState(() => _data = _load());
+              } catch (e) { _profileNotice('تعذرت المتابعة: ' + e.toString()); }
+            }, child: Text(data['following'] == true ? 'تتابعه' : 'متابعة'))),
+            const SizedBox(width: 8),
+            IconButton.filledTonal(tooltip: 'مشاركة وخيارات الحساب', onPressed: () => _profileActions(p), icon: const Icon(Icons.share_outlined)),
+          ]),
+          const SizedBox(height: 12),
           const SizedBox(height: 20),
           if (private && data['following'] != true)
             const Center(child: Text('هذا الحساب خاص. تابع الحساب لرؤية منشوراته.', style: TextStyle(color: Colors.white60)))
