@@ -281,10 +281,14 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _socialSignIn(OAuthProvider provider) async {
     setState(() => _loading = true);
     try {
-      await _supabase.auth.signInWithOAuth(
+      final launched = await _supabase.auth.signInWithOAuth(
         provider,
         redirectTo: 'com.example.vedoro://login-callback/',
+        authScreenLaunchMode: LaunchMode.externalApplication,
       );
+      if (!launched && mounted) {
+        _message('تعذر فتح صفحة تسجيل الدخول. تحقق من اتصال الإنترنت وحاول مرة أخرى.', error: true);
+      }
     } on AuthException catch (e) {
       _message(_friendlyError(e.message), error: true);
     } catch (e) {
