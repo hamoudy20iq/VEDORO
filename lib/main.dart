@@ -779,7 +779,7 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     child: Row(mainAxisSize: MainAxisSize.min, children: [
       _feedModeButton('لك', false),
       const SizedBox(width: 4),
-      _feedModeButton('متابَعون', true),
+      _feedModeButton('الأصدقاء', true),
     ]),
   );
 
@@ -2802,16 +2802,16 @@ class _StoryTrayState extends State<StoryTray> {
                     )).then((_) { if (mounted) setState(() => _stories = _loadStories()); }) : null,
                     child: Stack(alignment: Alignment.bottomRight, children: [
                       const VedoroAvatar(radius: 25),
-                      Container(width: 20, height: 20,
-                        decoration: const BoxDecoration(color: accent, shape: BoxShape.circle),
-                        child: const Icon(Icons.auto_stories, size: 13, color: Colors.white)),
+                      Container(width: 15, height: 15,
+                        decoration: BoxDecoration(color: accent, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1)),
+                        child: const Icon(Icons.add_rounded, size: 10, color: Colors.white)),
                     ]),
                   ),
                   const SizedBox(height: 2),
                   Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                     Flexible(child: Text(mine.isEmpty ? 'قصتك' : 'قصتك', style: const TextStyle(fontSize: 10), overflow: TextOverflow.ellipsis)),
                     GestureDetector(onTap: _uploading ? null : _addStory,
-                      child: const Icon(Icons.add_circle, size: 17, color: accent)),
+                      child: const Icon(Icons.add_circle, size: 14, color: accent)),
                   ]),
                 ]));
               }),
@@ -5202,7 +5202,7 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
             const SizedBox(width: 8),
             Expanded(child: OutlinedButton.icon(
               onPressed: () => _openProfileMessage(p),
-              icon: const Icon(Icons.mail_outline), label: const Text('رسالة'),
+              icon: const Icon(Icons.forum_rounded, size: 20), label: const Text('رسالة'),
             )),
             const SizedBox(width: 8),
             IconButton.filledTonal(tooltip: 'مشاركة وخيارات الحساب', onPressed: () => _profileActions(p), icon: const Icon(Icons.share_outlined)),
@@ -5759,11 +5759,6 @@ class _ProfilePageState extends State<ProfilePage> {
                           )),
                           icon: const Icon(Icons.menu_rounded, size: 27),
                         ),
-                        IconButton(
-                          tooltip: 'تحديث الصفحة',
-                          onPressed: _editing ? null : _refreshProfile,
-                          icon: const Icon(Icons.refresh_rounded),
-                        ),
                         const Spacer(),
                         if (p['is_verified'] == true)
                           const Padding(
@@ -5847,29 +5842,6 @@ class _ProfilePageState extends State<ProfilePage> {
                           ],
                         ),
                       ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 2),
-                    child: FutureBuilder<List<Map<String, dynamic>>>(
-                      future: Supabase.instance.client.from('profile_views').select('id')
-                        .eq('profile_id', user!.id).order('viewed_at', ascending: false).limit(100),
-                      builder: (context, snap) => Align(
-                        alignment: Alignment.centerRight,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileViewsPage())),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              const Icon(Icons.visibility_outlined, size: 13, color: accent),
-                              const SizedBox(width: 4),
-                              Text('زيارات الملف الشخصي • ${snap.data?.length ?? 0}',
-                                style: const TextStyle(fontSize: 9, color: Colors.white54)),
-                            ]),
-                          ),
-                        ),
-                      ),
                     ),
                   ),
                   Padding(
@@ -5968,16 +5940,10 @@ class _ProfilePageState extends State<ProfilePage> {
                     labelColor: accent,
                     unselectedLabelColor: Colors.white54,
                     tabs: [
-                      Tab(icon: Icon(Icons.grid_on_rounded), text: 'المنشورات'),
-                      Tab(icon: Icon(Icons.repeat_rounded), text: 'إعادة النشر'),
+                      Tab(icon: Icon(Icons.grid_on_rounded), text: 'الفيديوهات'),
                     ],
                   ),
-                  Expanded(
-                    child: TabBarView(children: [
-                      _ProfilePostList(repostsOnly: false),
-                      _ProfilePostList(repostsOnly: true),
-                    ]),
-                  ),
+                  const Expanded(child: _ProfilePostList(repostsOnly: false)),
                 ],
               ),
             ),
