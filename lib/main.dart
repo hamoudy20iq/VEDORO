@@ -3069,6 +3069,35 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
     } catch (_) {}
   }
 
+  Future<void> _reportStory() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    final story = widget.stories[_index];
+    if (user == null || story['user_id'].toString() == user.id) return;
+    const reasons = ['محتوى مسيء أو تنمّر', 'عنف أو محتوى خطير', 'محتوى جنسي', 'احتيال أو انتحال', 'انتهاك الخصوصية', 'سبب آخر'];
+    final reason = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const ListTile(title: Text('الإبلاغ عن القصة', style: TextStyle(fontWeight: FontWeight.bold))),
+        ...reasons.map((item) => ListTile(title: Text(item), onTap: () => Navigator.pop(ctx, item))),
+      ])),
+    );
+    if (reason == null || !mounted) return;
+    try {
+      await Supabase.instance.client.from('story_reports').insert({
+        'reporter_id': user.id, 'story_id': story['id'], 'reason': reason,
+      });
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('وصل بلاغك، شكراً لمساعدتنا في حماية VEDORO.')),
+      );
+    } catch (e) {
+      final duplicate = e.toString().toLowerCase().contains('duplicate') || e.toString().contains('23505');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(duplicate ? 'سبق وأبلغت عن هذه القصة.' : 'تعذر إرسال البلاغ: $e'),
+      ));
+    }
+  }
+
   Future<void> _showStoryInsights() async {
     final storyId = widget.stories[_index]['id'];
     try {
@@ -3151,6 +3180,13 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
           const SizedBox(width: 9),
           Text('@${profile?['username'] ?? 'user'}', style: const TextStyle(fontSize: 14)),
         ]),
+        actions: isOwner ? null : [
+          IconButton(
+            tooltip: 'الإبلاغ عن القصة',
+            onPressed: _reportStory,
+            icon: const Icon(Icons.flag_outlined, color: Colors.white),
+          ),
+        ],
       ),
       body: FutureBuilder<String>(
         future: _url,
