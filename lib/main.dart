@@ -5720,6 +5720,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String _mentionsPermission = 'everyone';
   bool _showActivityStatus = true;
   bool _showLastSeen = true;
+  String _searchQuery = '';
 
   @override
   void initState() {
@@ -5939,185 +5940,226 @@ class _SettingsPageState extends State<SettingsPage> {
     ),
     title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
     subtitle: Text(subtitle, style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .58), fontSize: 11)),
-    trailing: trailing ?? const Icon(Icons.chevron_left_rounded, color: Colors.white38),
-    onTap: onTap,
+    trailing: trailing ?? const Icon(Icons.chevron_left_rounded, color: Colors.white3  bool _matches(String value) => _searchQuery.trim().isEmpty ||
+      value.toLowerCase().contains(_searchQuery.trim().toLowerCase());
+
+  Widget _settingsGroup(String title, List<Widget> children) {
+    if (children.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 15, 14, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(5, 0, 5, 8),
+          child: Text(title, style: const TextStyle(
+            color: accent, fontSize: 13, fontWeight: FontWeight.bold)),
+        ),
+        Container(
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface.withValues(alpha: .72),
+            borderRadius: BorderRadius.circular(17),
+            border: Border.all(color: Theme.of(context).dividerColor.withValues(alpha: .35)),
+          ),
+          child: Column(children: [
+            for (var i = 0; i < children.length; i++) ...[
+              children[i],
+              if (i != children.length - 1)
+                Divider(height: 1, indent: 54, endIndent: 14,
+                  color: Theme.of(context).dividerColor.withValues(alpha: .35)),
+            ],
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _privacySwitch({
+    required IconData icon, required String title, required String subtitle,
+    required bool value, required ValueChanged<bool>? onChanged,
+  }) => SwitchListTile(
+    contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 2),
+    secondary: Icon(icon, color: accent, size: 23),
+    title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+    subtitle: Text(subtitle, style: TextStyle(
+      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .58), fontSize: 11)),
+    value: value, onChanged: onChanged, activeColor: accent,
   );
 
   @override
   Widget build(BuildContext context) {
     final user = Supabase.instance.client.auth.currentUser;
+    final account = <Widget>[
+      if (_matches('مركز الحساب معلومات الحساب البريد الإلكتروني الملف الشخصي'))
+        _settingTile(
+          icon: Icons.person_outline_rounded, title: 'مركز الحساب',
+          subtitle: user?.email ?? 'معلوماتك الشخصية وإدارة حسابك',
+          onTap: () => Navigator.push(context, MaterialPageRoute(
+            builder: (_) => AccountInformationPage(onEditProfile: widget.onEditProfile))),
+        ),
+      if (_matches('كلمة المرور الأمان تسجيل الدخول'))
+        _settingTile(
+          icon: Icons.lock_outline_rounded, title: 'كلمة المرور والأمان',
+          subtitle: 'تغيير كلمة المرور ومراجعة الجلسة الحالية',
+          onTap: () => Navigator.push(context, MaterialPageRoute(
+            builder: (_) => const AccountSecurityPage())),
+        ),
+      if (_matches('الحسابات المحظورة الحظر'))
+        _settingTile(
+          icon: Icons.block_rounded, title: 'الحسابات المحظورة',
+          subtitle: 'عرض الحسابات التي حظرتها وإلغاء الحظر',
+          onTap: () => Navigator.push(context, MaterialPageRoute(
+            builder: (_) => const BlockedAccountsPage())),
+        ),
+    ];
+    final experience = <Widget>[
+      if (_matches('المظهر الوضع الداكن النهاري'))
+        _settingTile(
+          icon: Icons.palette_outlined, title: 'المظهر',
+          subtitle: appText(context, appThemeMode.value == ThemeMode.dark ? 'dark_enabled' : 'light_enabled'),
+          trailing: Icon(appThemeMode.value == ThemeMode.dark ? Icons.dark_mode : Icons.light_mode, color: accent),
+          onTap: _showThemePicker),
+      if (_matches('اللغة اللغات'))
+        _settingTile(
+          icon: Icons.language_rounded, title: 'اللغة',
+          subtitle: supportedAppLanguages[appLocale.value] ?? appText(context, 'language_ar'),
+          onTap: _showLanguagePicker),
+      if (_matches('المحفظة الجواهر الهدايا الشحن'))
+        _settingTile(
+          icon: Icons.diamond_outlined, title: 'محفظة الجواهر',
+          subtitle: 'رصيدك والهدايا وطلبات الشحن',
+          onTap: () => Navigator.push(context, MaterialPageRoute(
+            builder: (_) => const GemWalletPage()))),
+    ];
+    final privacy = <Widget>[
+      if (_matches('الحساب الخاص الخصوصية'))
+        _privacySwitch(icon: Icons.lock_person_outlined, title: 'الحساب الخاص',
+          subtitle: _loading ? 'جارٍ تحميل الإعداد...' : (_isPrivate ? 'حسابك خاص' : 'حسابك عام'),
+          value: _isPrivate, onChanged: _loading || _saving ? null : _setPrivate),
+      if (_matches('إخفاء المتابعين'))
+        _privacySwitch(icon: Icons.visibility_off_outlined, title: 'إخفاء قائمة المتابعين',
+          subtitle: 'منع الآخرين من رؤية الأشخاص الذين يتابعونك',
+          value: _hideFollowers, onChanged: _loading || _saving ? null : (v) => _setFollowVisibility(followers: v)),
+      if (_matches('إخفاء الذين أتابعهم'))
+        _privacySwitch(icon: Icons.person_off_outlined, title: 'إخفاء قائمة الذين أتابعهم',
+          subtitle: 'منع الآخرين من رؤية الحسابات التي تتابعها',
+          value: _hideFollowing, onChanged: _loading || _saving ? null : (v) => _setFollowVisibility(following: v)),
+      if (_matches('إخفاء الإعجابات'))
+        _privacySwitch(icon: Icons.favorite_border_rounded, title: 'إخفاء إعجاباتك',
+          subtitle: 'إخفاء نشاط الإعجاب عن المستخدمين الآخرين',
+          value: _hideLikes, onChanged: _loading || _saving ? null : _setHideLikes),
+      if (_matches('التعليقات'))
+        _settingTile(icon: Icons.mode_comment_outlined, title: 'من يستطيع التعليق؟',
+          subtitle: {'everyone':'الجميع','followers':'المتابعون فقط','none':'لا أحد'}[_commentsPermission]!,
+          onTap: () => _choosePrivacyOption('صلاحية التعليقات', 'comments_permission', _commentsPermission, const [
+            MapEntry('everyone','الجميع'), MapEntry('followers','المتابعون فقط'), MapEntry('none','لا أحد')])),
+      if (_matches('الرسائل مراسلتك'))
+        _settingTile(icon: Icons.mail_outline_rounded, title: 'من يستطيع مراسلتك؟',
+          subtitle: {'everyone':'الجميع','following':'الحسابات التي تتابعها فقط','none':'لا أحد'}[_messagesPermission]!,
+          onTap: () => _choosePrivacyOption('صلاحية الرسائل', 'messages_permission', _messagesPermission, const [
+            MapEntry('everyone','الجميع'), MapEntry('following','الحسابات التي تتابعها فقط'), MapEntry('none','لا أحد')])),
+      if (_matches('القصص الجمهور الافتراضي'))
+        _settingTile(icon: Icons.auto_awesome_motion_outlined, title: 'الجمهور الافتراضي للقصص',
+          subtitle: _storyDefaultAudience == 'close_friends' ? 'الأصدقاء المقرّبون' : 'المتابعون',
+          onTap: () => _choosePrivacyOption('الجمهور الافتراضي للقصص', 'story_default_audience', _storyDefaultAudience, const [
+            MapEntry('followers','المتابعون'), MapEntry('close_friends','الأصدقاء المقرّبون')])),
+      if (_matches('إخفاء قصصي'))
+        _settingTile(icon: Icons.visibility_off_outlined, title: 'إخفاء قصصي عن أشخاص',
+          subtitle: 'تحديد الأشخاص الذين لا يشاهدون قصصك',
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StoryHiddenUsersPage()))),
+      if (_matches('الإشارات'))
+        _settingTile(icon: Icons.alternate_email_rounded, title: 'من يستطيع الإشارة إليك؟',
+          subtitle: {'everyone':'الجميع','followers':'المتابعون فقط','none':'لا أحد'}[_mentionsPermission]!,
+          onTap: () => _choosePrivacyOption('صلاحية الإشارات', 'mentions_permission', _mentionsPermission, const [
+            MapEntry('everyone','الجميع'), MapEntry('followers','المتابعون فقط'), MapEntry('none','لا أحد')])),
+      if (_matches('حالة النشاط نشط'))
+        _privacySwitch(icon: Icons.circle, title: 'إظهار حالة النشاط',
+          subtitle: 'السماح للآخرين بمعرفة أنك نشط',
+          value: _showActivityStatus, onChanged: _loading || _saving ? null : (v) => _setPresencePrivacy('show_activity_status', v)),
+      if (_matches('آخر ظهور'))
+        _privacySwitch(icon: Icons.access_time_rounded, title: 'إظهار آخر ظهور',
+          subtitle: 'السماح بعرض آخر وقت نشاط لك',
+          value: _showLastSeen, onChanged: _loading || _saving ? null : (v) => _setPresencePrivacy('show_last_seen', v)),
+    ];
+    final about = <Widget>[
+      if (_matches('حول التطبيق عن vedoro'))
+        _settingTile(icon: Icons.info_outline_rounded, title: 'حول VEDORO',
+          subtitle: 'منصتك الاجتماعية للفيديوهات والقصص والرسائل',
+          onTap: () => _openInfo('VEDORO', 'مجتمع يجمع الفيديوهات القصيرة والقصص والرسائل في تجربة واحدة.')),
+    ];
+
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        title: Text(appText(context, 'settings'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        centerTitle: true,
+        elevation: 0, centerTitle: false,
+        title: const Text('الإعدادات والنشاط',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
       ),
       body: ListView(
+        padding: const EdgeInsets.only(bottom: 28),
         children: [
-          _sectionTitle(appText(context, 'account')),
-          _settingTile(
-            icon: Icons.person_outline_rounded, title: appText(context, 'account_info'),
-            subtitle: user?.email ?? appText(context, 'manage_profile'),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AccountInformationPage(onEditProfile: widget.onEditProfile))),
-          ),
-          _settingTile(
-            icon: Icons.lock_outline_rounded, title: appText(context, 'security'),
-            subtitle: 'تغيير كلمة المرور ومراجعة الجلسة الحالية',
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountSecurityPage())),
-          ),
-          _sectionTitle(appText(context, 'appearance_language')),
-          _settingTile(
-            icon: Icons.palette_outlined,
-            title: appText(context, 'theme'),
-            subtitle: appText(context, appThemeMode.value == ThemeMode.dark ? 'dark_enabled' : 'light_enabled'),
-            trailing: Icon(appThemeMode.value == ThemeMode.dark ? Icons.dark_mode : Icons.light_mode, color: accent),
-            onTap: _showThemePicker,
-          ),
-          _settingTile(
-            icon: Icons.language_rounded,
-            title: appText(context, 'language'),
-            subtitle: supportedAppLanguages[appLocale.value] ?? appText(context, 'language_ar'),
-            trailing: const Icon(Icons.chevron_left_rounded, color: Colors.white38),
-            onTap: _showLanguagePicker,
-          ),
-          _settingTile(
-            icon: Icons.diamond_outlined,
-            title: 'محفظة 💎',
-            subtitle: 'رصيدك والهدايا وطلبات الشحن',
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GemWalletPage())),
-          ),
-          _sectionTitle('الخصوصية'),
-          SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-            secondary: Container(
-              width: 42, height: 42,
-              decoration: BoxDecoration(color: accent.withValues(alpha: .13), borderRadius: BorderRadius.circular(14)),
-              child: const Icon(Icons.lock_person_outlined, color: accent),
-            ),
-            title: Text(appTextForLanguage(appLocale.value.languageCode, 'private_account'), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-            subtitle: Text(
-              _loading ? 'جارٍ تحميل الإعداد...' : (_isPrivate
-                ? appText(context, 'private_on')
-                : appText(context, 'private_off')),
-              style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .58), fontSize: 11),
-            ),
-            value: _isPrivate,
-            onChanged: _loading || _saving ? null : _setPrivate,
-            activeColor: accent,
-          ),
-          SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-            secondary: const Icon(Icons.visibility_off_outlined, color: accent),
-            title: const Text('إخفاء قائمة المتابعين'),
-            subtitle: const Text('منع الآخرين من رؤية الأشخاص الذين يتابعونك'),
-            value: _hideFollowers, onChanged: _loading || _saving ? null : (v) => _setFollowVisibility(followers: v),
-          ),
-          SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-            secondary: const Icon(Icons.person_off_outlined, color: accent),
-            title: const Text('إخفاء قائمة الذين أتابعهم'),
-            subtitle: const Text('منع الآخرين من رؤية الحسابات التي تتابعها'),
-            value: _hideFollowing, onChanged: _loading || _saving ? null : (v) => _setFollowVisibility(following: v),
-          ),
-          _settingTile(
-            icon: Icons.block_rounded, title: appText(context, 'blocked'),
-            subtitle: 'عرض الحسابات التي حظرتها وإلغاء الحظر',
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BlockedAccountsPage())),
-          ),
-          SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-            secondary: const Icon(Icons.favorite_border_rounded, color: accent),
-            title: const Text('إخفاء إعجاباتك'),
-            subtitle: const Text('إخفاء نشاط الإعجاب الذي قمت به عن المستخدمين الآخرين'),
-            value: _hideLikes, onChanged: _loading || _saving ? null : _setHideLikes,
-          ),
-          _settingTile(
-            icon: Icons.comment_outlined, title: 'من يستطيع التعليق على منشوراتك؟',
-            subtitle: {'everyone':'الجميع','followers':'المتابعون فقط','none':'لا أحد'}[_commentsPermission]!,
-            onTap: () => _choosePrivacyOption('صلاحية التعليقات', 'comments_permission', _commentsPermission, const [
-              MapEntry('everyone','الجميع'), MapEntry('followers','المتابعون فقط'), MapEntry('none','لا أحد'),
-            ]),
-          ),
-          _settingTile(
-            icon: Icons.mail_outline_rounded, title: 'من يستطيع مراسلتك؟',
-            subtitle: {'everyone':'الجميع','following':'الحسابات التي تتابعها فقط','none':'لا أحد'}[_messagesPermission]!,
-            onTap: () => _choosePrivacyOption('صلاحية الرسائل', 'messages_permission', _messagesPermission, const [
-              MapEntry('everyone','الجميع'), MapEntry('following','الحسابات التي تتابعها فقط'), MapEntry('none','لا أحد'),
-            ]),
-          ),
-          _settingTile(
-            icon: Icons.auto_awesome_motion_outlined, title: 'الجمهور الافتراضي للقصص',
-            subtitle: _storyDefaultAudience == 'close_friends' ? 'الأصدقاء المقرّبون' : 'المتابعون',
-            onTap: () => _choosePrivacyOption('الجمهور الافتراضي للقصص', 'story_default_audience', _storyDefaultAudience, const [
-              MapEntry('followers','المتابعون'), MapEntry('close_friends','الأصدقاء المقرّبون'),
-            ]),
-          ),
-          _settingTile(
-            icon: Icons.visibility_off_outlined, title: 'إخفاء قصصي عن أشخاص',
-            subtitle: 'اختيار حسابات محددة لا تشاهد قصصك',
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StoryHiddenUsersPage())),
-          ),
-          _settingTile(
-            icon: Icons.alternate_email_rounded, title: 'من يستطيع الإشارة إليك؟',
-            subtitle: {'everyone':'الجميع','followers':'المتابعون فقط','none':'لا أحد'}[_mentionsPermission]!,
-            onTap: () => _choosePrivacyOption('صلاحية الإشارات', 'mentions_permission', _mentionsPermission, const [
-              MapEntry('everyone','الجميع'), MapEntry('followers','المتابعون فقط'), MapEntry('none','لا أحد'),
-            ]),
-          ),
-          SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal:18),
-            secondary: const Icon(Icons.circle, color: Colors.green),
-            title: const Text('إظهار حالة النشاط'),
-            subtitle: const Text('السماح للآخرين بمعرفة أنك نشط عندما تتوفر حالة النشاط'),
-            value: _showActivityStatus,
-            onChanged: _loading || _saving ? null : (v)=>_setPresencePrivacy('show_activity_status',v),
-          ),
-          SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal:18),
-            secondary: const Icon(Icons.access_time, color: accent),
-            title: const Text('إظهار آخر ظهور'),
-            subtitle: const Text('السماح بعرض آخر وقت نشاط لك'),
-            value: _showLastSeen,
-            onChanged: _loading || _saving ? null : (v)=>_setPresencePrivacy('show_last_seen',v),
-          ),
-          _sectionTitle('حول التطبيق'),
-          _settingTile(
-            icon: Icons.info_outline_rounded, title: appText(context, 'about'),
-            subtitle: 'منصتك الاجتماعية للفيديوهات والقصص والرسائل',
-            onTap: () => _openInfo('VEDORO', 'مجتمع يجمع الفيديوهات القصيرة والقصص والرسائل في تجربة واحدة.'),
-          ),
-          const SizedBox(height: 18),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.redAccent,
-                side: const BorderSide(color: Colors.redAccent),
-                minimumSize: const Size.fromHeight(48),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+            child: TextField(
+              textAlign: TextAlign.right,
+              onChanged: (v) => setState(() => _searchQuery = v),
+              decoration: InputDecoration(
+                hintText: 'بحث في الإعدادات',
+                prefixIcon: const Icon(Icons.search_rounded),
+                filled: true,
+                fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: .55),
+                contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: BorderSide.none),
               ),
-              icon: const Icon(Icons.logout_rounded),
-              label: Text(appText(context, 'logout')),
-              onPressed: () async {
-                final confirm = await showDialog<bool>(
-                  context: context,
-                  builder: (ctx) => AlertDialog(
-                    backgroundColor: Theme.of(context).colorScheme.surface,
-                    title: const Text('تسجيل الخروج؟'),
-                    content: const Text('هل تريد تسجيل الخروج من حساب VEDORO؟'),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-                      TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('خروج', style: TextStyle(color: Colors.redAccent))),
-                    ],
-                  ),
-                );
-                if (confirm == true) await Supabase.instance.client.auth.signOut();
-              },
             ),
           ),
-          const SizedBox(height: 30),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 2),
+            child: Row(children: [
+              const Icon(Icons.play_circle_fill_rounded, color: accent, size: 27),
+              const SizedBox(width: 8),
+              const Text('VEDORO', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, letterSpacing: 1)),
+              const Spacer(),
+              Text('حسابك وتجربتك', style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .55), fontSize: 12)),
+            ]),
+          ),
+          _settingsGroup('حسابك', account),
+          _settingsGroup('طريقة استخدام VEDORO', experience),
+          _settingsGroup('الخصوصية والتفاعل', privacy),
+          _settingsGroup('معلومات التطبيق', about),
+          if (_matches('تسجيل الخروج خروج logout'))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 20, 14, 8),
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.redAccent,
+                  side: BorderSide(color: Colors.redAccent.withValues(alpha: .65)),
+                  minimumSize: const Size.fromHeight(50),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
+                icon: const Icon(Icons.logout_rounded), label: const Text('تسجيل الخروج'),
+                onPressed: () async {
+                  final confirm = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      backgroundColor: Theme.of(context).colorScheme.surface,
+                      title: const Text('تسجيل الخروج؟'),
+                      content: const Text('هل تريد تسجيل الخروج من حساب VEDORO؟'),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+                        TextButton(onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('خروج', style: TextStyle(color: Colors.redAccent))),
+                      ]));
+                  if (confirm == true) await Supabase.instance.client.auth.signOut();
+                }),
+            ),
+          if (_searchQuery.isNotEmpty && account.isEmpty && experience.isEmpty && privacy.isEmpty && about.isEmpty)
+            const Padding(padding: EdgeInsets.all(32),
+              child: Center(child: Text('ما لقينا إعداد بهذا الاسم'))),
+          const SizedBox(height: 20),
         ],
+      ),
+    );
+  }      ],
       ),
     );
   }
