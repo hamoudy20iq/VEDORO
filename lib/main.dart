@@ -3919,7 +3919,7 @@ class _MessagesPageState extends State<MessagesPage> {
       ]);
       if (!mounted) return;
       Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(
-        conversationId: conversationId, title: group['name'].toString(),
+        conversationId: conversationId!, title: group['name'].toString(),
       ))).then((_) { if (mounted) setState(() => _chats = _loadChats()); });
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر إنشاء المجموعة: $e')));
