@@ -5268,7 +5268,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         const Spacer(),
                         IconButton(
                           tooltip: 'إنشاء منشور',
-                          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreatePostPage())),
+                          onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('استخدم زر النشر أسفل الشاشة لإضافة منشور جديد'))),
                           icon: const Icon(Icons.add_box_outlined, size: 27),
                         ),
                       ],
@@ -5472,10 +5472,25 @@ class _ProfilePageState extends State<ProfilePage> {
                           scrollDirection: Axis.horizontal,
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           children: [
-                            _highlightBubble(
-                              icon: Icons.add_rounded,
-                              title: 'جديد',
+                            GestureDetector(
                               onTap: _editing ? null : _createStoryHighlight,
+                              child: SizedBox(
+                                width: 78,
+                                child: Column(children: [
+                                  Container(
+                                    width: 66,
+                                    height: 66,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: accent.withValues(alpha: .12),
+                                      border: Border.all(color: Colors.white30, width: 1.5),
+                                    ),
+                                    child: const Icon(Icons.add_rounded, color: accent, size: 31),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  const Text('جديد', style: TextStyle(fontSize: 10)),
+                                ]),
+                              ),
                             ),
                             ...highlights.map((highlight) {
                               final items = (highlight['story_highlight_items'] as List?) ?? [];
