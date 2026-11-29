@@ -3663,7 +3663,7 @@ class _MessagesPageState extends State<MessagesPage> {
             )),
           ]),
         ),
-      ))),
+      )),
     );
     query.dispose();
     if (chosen == null || !mounted) return;
@@ -3725,7 +3725,7 @@ class _MessagesPageState extends State<MessagesPage> {
             )),
           ])),
         ),
-      ))),
+      )),
     );
     nameController.dispose();
     searchController.dispose();
