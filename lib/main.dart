@@ -5102,11 +5102,14 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
     }
     final follows = await client.from('follows').select('follower_id')
       .eq('follower_id', viewer.id).eq('followed_id', widget.userId);
+    final request = await client.from('follow_requests').select('id')
+      .eq('requester_id', viewer.id).eq('target_id', widget.userId)
+      .eq('status', 'pending').maybeSingle();
     final posts = await client.from('posts').select('id')
       .eq('author_id', widget.userId).eq('moderation_status', 'approved').eq('visibility', 'public');
     final followers = await client.from('follows').select('follower_id')
       .eq('followed_id', widget.userId);
-    return {'profile': profile, 'following': follows.isNotEmpty, 'posts': posts.length, 'followers': followers.length};
+    return {'profile': profile, 'following': follows.isNotEmpty, 'request_sent': request != null, 'posts': posts.length, 'followers': followers.length};
   }
 
   void _profileNotice(String message) {
@@ -5245,19 +5248,44 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
               if (uid == null) { _profileNotice('سجّل الدخول أولاً'); return; }
               try {
                 if (data['following'] == true) {
-                  await Supabase.instance.client.from('follows').delete().eq('follower_id', uid).eq('followed_id', widget.userId);
+                  await Supabase.instance.client.from('follows').delete()
+                    .eq('follower_id', uid).eq('followed_id', widget.userId);
+                } else if (p['is_private'] == true) {
+                  if (data['request_sent'] == true) {
+                    await Supabase.instance.client.from('follow_requests').delete()
+                      .eq('requester_id', uid).eq('target_id', widget.userId).eq('status', 'pending');
+                  } else {
+                    await Supabase.instance.client.from('follow_requests').insert({
+                      'requester_id': uid, 'target_id': widget.userId, 'status': 'pending',
+                    });
+                  }
                 } else {
-                  await Supabase.instance.client.from('follows').insert({'follower_id': uid, 'followed_id': widget.userId});
+                  await Supabase.instance.client.from('follows').upsert(
+                    {'follower_id': uid, 'followed_id': widget.userId},
+                    onConflict: 'follower_id,followed_id', ignoreDuplicates: true,
+                  );
                 }
                 if (mounted) setState(() => _data = _load());
               } catch (e) { _profileNotice('تعذرت المتابعة: ' + e.toString()); }
-            }, child: Text(data['following'] == true ? 'تتابعه' : 'متابعة'))),
+            }, child: Text(data['following'] == true ? 'تتابعه' :
+              (data['request_sent'] == true ? 'إلغاء طلب المتابعة' : 'متابعة')))),
             const SizedBox(width: 8),
             Expanded(child: OutlinedButton.icon(
               onPressed: () => _openProfileMessage(p),
               icon: const Icon(Icons.forum_rounded, size: 20), label: const Text('رسالة'),
             )),
             const SizedBox(width: 8),
+            IconButton.filledTonal(
+              tooltip: 'مشاركة الملف الشخصي',
+              onPressed: () async {
+                final username = (p['username'] ?? 'user').toString();
+                final display = (p['display_name'] ?? username).toString();
+                await SharePlus.instance.share(ShareParams(
+                  text: '$display (@$username) على VEDORO\\nمعرّف الحساب: ${widget.userId}',
+                ));
+              },
+              icon: const Icon(Icons.share_rounded, color: accent),
+            ),
           ]),
           const SizedBox(height: 12),
           const SizedBox(height: 20),
@@ -6609,6 +6637,7 @@ class _SettingsPageState extends State<SettingsPage> {
     title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
     subtitle: Text(subtitle, style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .58), fontSize: 11)),
     trailing: trailing ?? const Icon(Icons.chevron_left_rounded, color: Colors.white38),
+    onTap: onTap,
   );
 
   bool _matches(String value) => _searchQuery.trim().isEmpty ||
