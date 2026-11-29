@@ -47,7 +47,8 @@ class _GemWalletPageState extends State<GemWalletPage> {
 
   String _providerName(String provider) => switch (provider) {
     'mastercard' => 'Mastercard',
-    'qi_card' => 'Qi Card',
+    'zaincash' => 'ZainCash',
+    'qi_card' => 'QiCard',
     'google_play' => 'Google Play',
     'zain_iraq' => 'Zain Iraq',
     'asiacell' => 'Asiacell',
