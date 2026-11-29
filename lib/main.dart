@@ -5253,16 +5253,2011 @@ class _ProfilePageState extends State<ProfilePage> {
                 labelText: 'اسم المستخدم',
                 helperText: cooldownText(usernameAvailableAt, 30),
               ),
-              validator: (v) => (v == null || v.trim().length < 3) ? 'اكتب 3 أحرف على الأقل' : null,
+              textDirection: TextDirection.ltr,
+              validator: (v) {
+                final value = (v ?? '').trim().toLowerCase();
+                if (value.length < 3 || value.length > 20) return 'اسم المستخدم يجب أن يكون من 3 إلى 20 حرفاً';
+                if (!RegExp(r'^[a-z0-9_]+
+            ),
+            TextFormField(controller: bio, maxLength: 160, maxLines: 3, decoration: const InputDecoration(labelText: 'نبذة عنك')),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: () {
+              if (formKey.currentState!.validate()) Navigator.pop(ctx, true);
+            }, style: FilledButton.styleFrom(backgroundColor: accent, minimumSize: const Size.fromHeight(46)), child: const Text('حفظ التغييرات')),
+          ])),
+        ),
+      )),
+    );
+    if (save == true) {
+      setState(() => _editing = true);
+      try {
+        final normalizedUsername = username.text.trim().toLowerCase();
+        final normalizedName = displayName.text.trim();
+        final normalizedBio = bio.text.trim();
+        final changes = <String, dynamic>{
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+          if (normalizedUsername != (current['username'] ?? '').toString().trim().toLowerCase())
+            'username': normalizedUsername,
+          if (normalizedName != (current['display_name'] ?? '').toString().trim())
+            'display_name': normalizedName,
+          if (normalizedBio != (current['bio'] ?? '').toString().trim())
+            'bio': normalizedBio,
+        };
+        if (changes.length > 1) {
+          await Supabase.instance.client.from('profiles').update(changes)
+            .eq('id', Supabase.instance.client.auth.currentUser!.id);
+        }
+        if (mounted) {
+          setState(() => _profile = _loadProfile());
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تحديث ملفك الشخصي 💜')));
+        }
+      } catch (e) {
+        if (mounted) {
+          final errorText = e.toString();
+          final message = errorText.contains('username_change_cooldown')
+              ? 'ما تگدر تغيّر اليوزر إلا بعد مرور 30 يوم على آخر تغيير.'
+              : errorText.contains('display_name_change_cooldown')
+                  ? 'ما تگدر تغيّر الاسم الظاهر إلا بعد مرور 7 أيام على آخر تغيير.'
+                  : errorText.contains('profiles_username_normalized_unique_idx') ||
+                          errorText.contains('23505')
+                      ? 'اسم المستخدم محجوز بالفعل، اختَر اسماً آخر.'
+                      : 'تعذر تحديث الملف: $e';
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+        }
+      } finally {
+        if (mounted) setState(() => _editing = false);
+      }
+    }
+    username.dispose(); displayName.dispose(); bio.dispose();
+  }
+
+  Future<Map<String, int>> _loadStats() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) return {'videos': 0, 'followers': 0, 'following': 0, 'likes': 0};
+    final results = await Future.wait([
+      client.from('posts').select('id').eq('author_id', user.id).eq('moderation_status', 'approved'),
+      client.from('follows').select('follower_id').eq('followed_id', user.id),
+      client.from('follows').select('followed_id').eq('follower_id', user.id),
+    ]);
+    final posts = results[0] as List;
+    var totalLikes = 0;
+    if (posts.isNotEmpty) {
+      final postIds = posts.map((post) => post['id'].toString()).toList();
+      final likeRows = await client.from('post_likes')
+          .select('post_id')
+          .inFilter('post_id', postIds);
+      totalLikes = likeRows.length;
+    }
+    return {
+      'videos': posts.length,
+      'followers': (results[1] as List).length,
+      'following': (results[2] as List).length,
+      'likes': totalLikes,
+    };
+  }
+
+  Future<void> _refreshProfile() async {
+    setState(() {
+      _profile = _loadProfile();
+      _stats = _loadStats();
+      _highlights = _loadHighlights();
+    });
+    await Future.wait([_profile, _stats, _highlights]);
+  }
+
+  Widget _profileAction(IconData icon, String label, VoidCallback onTap) {
+    return Tooltip(
+      message: label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, color: accent, size: 22),
+            const SizedBox(height: 4),
+            Text(label, style: const TextStyle(fontSize: 10, color: Colors.white70)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = Supabase.instance.client.auth.currentUser;
+    return SafeArea(
+      child: Column(
+        children: [
+          FutureBuilder<Map<String, dynamic>>(
+            future: _profile,
+            builder: (context, profileSnapshot) {
+              final p = profileSnapshot.data ?? {};
+              final username = (p['username'] ?? 'user').toString();
+              final displayName = (p['display_name'] ?? username).toString();
+              final bio = (p['bio'] ?? '').toString();
+              final avatarPath = p['avatar_path']?.toString();
+              final avatarUrl = avatarPath == null || avatarPath.isEmpty
+                  ? null
+                  : Supabase.instance.client.storage.from('vedoro-avatars').getPublicUrl(avatarPath);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 5, 12, 2),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          tooltip: 'الإعدادات',
+                          onPressed: () => Navigator.push(context, MaterialPageRoute(
+                            builder: (_) => SettingsPage(
+                              onEditProfile: () async {
+                                final current = await _profile;
+                                if (mounted) _editProfile(current);
+                              },
+                            ),
+                          )),
+                          icon: const Icon(Icons.menu_rounded, size: 27),
+                        ),
+                        IconButton(
+                          tooltip: 'تحديث الصفحة',
+                          onPressed: _editing ? null : _refreshProfile,
+                          icon: const Icon(Icons.refresh_rounded),
+                        ),
+                        const Spacer(),
+                        if (p['is_verified'] == true)
+                          const Padding(
+                            padding: EdgeInsets.only(left: 5),
+                            child: Icon(Icons.verified_rounded, color: Color(0xFF36A3FF), size: 19),
+                          ),
+                        Text('@$username', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+                        const SizedBox(width: 5),
+                        const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white70),
+                        const Spacer(),
+                        IconButton(
+                          tooltip: 'زيارات الملف الشخصي',
+                          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileViewsPage())),
+                          icon: const Icon(Icons.visibility_outlined, size: 24),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: FutureBuilder<Map<String, int>>(
+                            future: _stats,
+                            builder: (context, statsSnapshot) {
+                              final stats = statsSnapshot.data ?? {'videos': 0, 'followers': 0, 'following': 0};
+                              return Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                                children: [
+                                  _ProfileStat(value: '${stats['videos'] ?? 0}', label: 'منشورات'),
+                                  InkWell(
+                                    onTap: () => Navigator.push(context, MaterialPageRoute(
+                                      builder: (_) => FollowListPage(userId: user!.id, showFollowers: true),
+                                    )),
+                                    child: _ProfileStat(value: '${stats['followers'] ?? 0}', label: 'المتابعون'),
+                                  ),
+                                  InkWell(
+                                    onTap: () => Navigator.push(context, MaterialPageRoute(
+                                      builder: (_) => FollowListPage(userId: user!.id, showFollowers: false),
+                                    )),
+                                    child: _ProfileStat(value: '${stats['following'] ?? 0}', label: 'يتابع'),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Stack(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(color: accent, width: 2.5),
+                              ),
+                              child: CircleAvatar(
+                                radius: 43,
+                                backgroundColor: accent.withValues(alpha: .22),
+                                backgroundImage: avatarUrl == null ? null : NetworkImage(avatarUrl),
+                                child: avatarUrl == null ? const Icon(Icons.person, size: 43, color: Colors.white) : null,
+                              ),
+                            ),
+                            Positioned(
+                              right: 0,
+                              bottom: 0,
+                              child: Material(
+                                color: accent,
+                                shape: const CircleBorder(),
+                                child: IconButton(
+                                  tooltip: 'تغيير الصورة الشخصية',
+                                  onPressed: _editing ? null : _changeAvatar,
+                                  icon: const Icon(Icons.add_rounded, size: 18, color: Colors.white),
+                                  constraints: const BoxConstraints.tightFor(width: 29, height: 29),
+                                  padding: EdgeInsets.zero,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 2),
+                    child: FutureBuilder<List<Map<String, dynamic>>>(
+                      future: Supabase.instance.client.from('profile_views').select('id')
+                        .eq('profile_id', user!.id).order('viewed_at', ascending: false).limit(100),
+                      builder: (context, snap) => Align(
+                        alignment: Alignment.centerRight,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileViewsPage())),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              const Icon(Icons.visibility_outlined, size: 13, color: accent),
+                              const SizedBox(width: 4),
+                              Text('زيارات الملف الشخصي • ${snap.data?.length ?? 0}',
+                                style: const TextStyle(fontSize: 9, color: Colors.white54)),
+                            ]),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(displayName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 2),
+                        Text('@$username', style: const TextStyle(color: Colors.white60, fontSize: 12)),
+                        if (bio.isNotEmpty) ...[
+                          const SizedBox(height: 5),
+                          Text(bio, maxLines: 4, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13, height: 1.45)),
+                        ],
+                        if (p['is_private'] == true)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 5),
+                            child: Row(children: [
+                              Icon(Icons.lock_outline_rounded, size: 13, color: accent),
+                              SizedBox(width: 5),
+                              Text('حساب خاص', style: TextStyle(color: accent, fontSize: 11)),
+                            ]),
+                          ),
+
+                        if (p['verification_status'] == 'pending')
+                          const Text('طلب التوثيق قيد مراجعة الإدارة',
+                            style: TextStyle(color: accent, fontSize: 11)),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: _editing ? null : () => _editProfile(p),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Colors.white24),
+                              backgroundColor: Colors.white.withValues(alpha: .07),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                            child: const Text('تعديل الملف الشخصي'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () async {
+                              try {
+                                await SharePlus.instance.share(ShareParams(text: '$displayName (@$username) على VEDORO'));
+                              } catch (e) {
+                                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذرت مشاركة الملف: $e')));
+                              }
+                            },
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Colors.white24),
+                              backgroundColor: Colors.white.withValues(alpha: .07),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                            child: const Text('مشاركة الملف الشخصي'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  FutureBuilder<bool>(
+                    future: Supabase.instance.client.from('app_admins').select('user_id')
+                      .eq('user_id', user?.id ?? '').maybeSingle().then((row) => row != null),
+                    builder: (context, snapshot) => snapshot.data == true
+                      ? Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminReviewPage())),
+                            icon: const Icon(Icons.admin_panel_settings_outlined, size: 17),
+                            label: const Text('مراجعة المنشورات'),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                  ),
+                ],
+              );
+            },
+          ),
+          const Divider(height: 1, color: Colors.white12),
+          Expanded(
+            child: DefaultTabController(
+              length: 2,
+              child: Column(
+                children: [
+                  const TabBar(
+                    indicatorColor: accent,
+                    labelColor: accent,
+                    unselectedLabelColor: Colors.white54,
+                    tabs: [
+                      Tab(icon: Icon(Icons.grid_on_rounded), text: 'المنشورات'),
+                      Tab(icon: Icon(Icons.repeat_rounded), text: 'إعادة النشر'),
+                    ],
+                  ),
+                  Expanded(
+                    child: TabBarView(children: [
+                      _ProfilePostList(repostsOnly: false),
+                      _ProfilePostList(repostsOnly: true),
+                    ]),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class AccountCenterPage extends StatefulWidget {
+  const AccountCenterPage({super.key, required this.onEditProfile});
+  final VoidCallback onEditProfile;
+  @override
+  State<AccountCenterPage> createState() => _AccountCenterPageState();
+}
+
+class _AccountCenterPageState extends State<AccountCenterPage> {
+  late Future<Map<String, dynamic>?> _profile;
+  @override
+  void initState() {
+    super.initState();
+    final user = Supabase.instance.client.auth.currentUser;
+    _profile = user == null
+        ? Future.value(null)
+        : Supabase.instance.client.from('profiles')
+            .select('username, display_name, avatar_path')
+            .eq('id', user.id).maybeSingle();
+  }
+
+  void _info(String title, String body) {
+    showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+      title: Text(title), content: Text(body),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً'))],
+    ));
+  }
+
+  Widget _centerTile({
+    required IconData icon, required String title, required String subtitle,
+    required VoidCallback onTap,
+  }) => ListTile(
+    minVerticalPadding: 13,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+    leading: Icon(icon, color: accent, size: 27),
+    title: Text(title, textAlign: TextAlign.right,
+      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+    subtitle: Text(subtitle, textAlign: TextAlign.right,
+      style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .58))),
+    trailing: const Icon(Icons.chevron_left_rounded, color: Colors.white54, size: 24),
+    onTap: onTap,
+  );
+
+  Widget _group(List<Widget> children) => Container(
+    margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surface.withValues(alpha: .70),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: accent.withValues(alpha: .24)),
+    ),
+    child: Column(children: [
+      for (var i = 0; i < children.length; i++) ...[
+        children[i],
+        if (i != children.length - 1)
+          Divider(height: 1, indent: 15, endIndent: 15,
+            color: Theme.of(context).dividerColor.withValues(alpha: .35)),
+      ],
+    ]),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final user = Supabase.instance.client.auth.currentUser;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('مركز الحسابات', style: TextStyle(fontWeight: FontWeight.w800)),
+        centerTitle: true,
+        leading: IconButton(
+          tooltip: 'إغلاق',
+          icon: const Icon(Icons.close_rounded),
+          onPressed: () => Navigator.maybePop(context),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 28),
+        children: [
+          const SizedBox(height: 12),
+          const Icon(Icons.hub_rounded, color: accent, size: 38),
+          const SizedBox(height: 8),
+          const Center(child: Text('مركز الحسابات',
+            style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900))),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 10),
+            child: Text(
+              'يمكنك إدارة معلومات حسابك وتجربتك وإعدادات الأمان والخصوصية في VEDORO من مكان واحد.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14, height: 1.6,
+                color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .72)),
+            ),
+          ),
+          Container(
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 2),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: accent.withValues(alpha: .45)),
+              color: Theme.of(context).colorScheme.surface.withValues(alpha: .65),
+            ),
+            child: FutureBuilder<Map<String, dynamic>?>(
+              future: _profile,
+              builder: (context, snapshot) {
+                final p = snapshot.data ?? {};
+                final username = (p['username'] ?? user?.email?.split('@').first ?? 'مستخدم').toString();
+                final displayName = (p['display_name'] ?? username).toString();
+                final path = p['avatar_path']?.toString();
+                return ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  leading: VedoroAvatar(path: path, radius: 27),
+                  title: const Text('الملفات الشخصية والتفاصيل الشخصية',
+                    textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Padding(
+                    padding: const EdgeInsets.only(top: 5),
+                    child: Text('$displayName  •  @$username\nملف شخصي واحد',
+                      textAlign: TextAlign.right, style: const TextStyle(height: 1.5)),
+                  ),
+                  trailing: const Icon(Icons.chevron_left_rounded, color: Colors.white54),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => AccountCenterPage(onEditProfile: widget.onEditProfile))),
+                );
+              },
+            ),
+          ),
+          _group([
+            _centerTile(icon: Icons.insights_rounded, title: 'إحصائيات صانع المحتوى',
+              subtitle: 'قسم مستقل لمشاهداتك وأداء منشوراتك',
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreatorAnalyticsPage()))),
+          ]),
+          _group([
+            _centerTile(icon: Icons.shield_outlined, title: 'كلمة السر والأمان',
+              subtitle: 'تغيير كلمة المرور ومراجعة جلسة الدخول',
+              onTap: () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => const AccountSecurityPage()))),
+            _centerTile(icon: Icons.hub_outlined, title: 'التجارب المتصلة',
+              subtitle: 'إدارة ميزات VEDORO والربط بين خدمات التطبيق',
+              onTap: () => _info('التجارب المتصلة',
+                'ستظهر هنا الخدمات والتجارب المرتبطة بحساب VEDORO عند توفرها.')),
+            _centerTile(icon: Icons.admin_panel_settings_outlined, title: 'المعلومات والأذونات الخاصة بك',
+              subtitle: 'مراجعة معلوماتك وأذونات التطبيق',
+              onTap: () => _info('المعلومات والأذونات الخاصة بك',
+                'يمكنك إدارة أذونات الكاميرا والميكروفون والصور والموقع من إعدادات جهازك.')),
+            _centerTile(icon: Icons.campaign_outlined, title: 'تفضيلات الإعلانات',
+              subtitle: 'إدارة تفضيلات المحتوى الترويجي داخل VEDORO',
+              onTap: () => _info('تفضيلات الإعلانات',
+                'لا تتوفر حالياً إعدادات إعلانات مخصصة في VEDORO.')),
+            _centerTile(icon: Icons.photo_library_outlined, title: 'معرض الوسائط الخاص بك',
+              subtitle: 'إدارة الفيديوهات والمنشورات التي شاركتها',
+              onTap: () => _info('معرض الوسائط الخاص بك',
+                'يمكنك مشاهدة منشوراتك وفيديوهاتك من تبويب الملف الشخصي.')),
+          ]),
+          _group([
+            _centerTile(icon: Icons.manage_accounts_outlined, title: 'إدارة الحسابات',
+              subtitle: 'معلومات الحساب والخصوصية وإعدادات الحساب',
+              onTap: () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => SettingsPage(onEditProfile: widget.onEditProfile)))),
+          ]),
+          const SizedBox(height: 16),
+          Center(child: Text('VEDORO',
+            style: TextStyle(color: accent.withValues(alpha: .8),
+              fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 2))),
+        ],
+      ),
+    );
+  }
+}
+
+class AccountInformationPage extends StatefulWidget {
+  const AccountInformationPage({super.key, required this.onEditProfile});
+  final VoidCallback onEditProfile;
+  @override
+  State<AccountInformationPage> createState() => _AccountInformationPageState();
+}
+
+class _AccountInformationPageState extends State<AccountInformationPage> {
+  final _country = TextEditingController();
+  final _birth = TextEditingController();
+  String? _gender;
+  bool _saving = false;
+  @override
+  void initState() {
+    super.initState();
+    final meta = Supabase.instance.client.auth.currentUser?.userMetadata ?? {};
+    _country.text = (meta['country'] ?? '').toString();
+    _birth.text = (meta['birth_date'] ?? '').toString();
+    _gender = meta['gender']?.toString();
+  }
+  @override
+  void dispose() { _country.dispose(); _birth.dispose(); super.dispose(); }
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    try {
+      await Supabase.instance.client.auth.updateUser(UserAttributes(data: {
+        'country': _country.text.trim(), 'birth_date': _birth.text.trim(), 'gender': _gender,
+      }));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ معلومات الحساب')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر الحفظ: $e')));
+    } finally { if (mounted) setState(() => _saving = false); }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final user = Supabase.instance.client.auth.currentUser;
+    final email = user?.email ?? '—';
+    return Scaffold(appBar: AppBar(title: const Text('معلومات الحساب')),
+      body: ListView(padding: const EdgeInsets.all(18), children: [
+        Card(child: ListTile(leading: const Icon(Icons.mail_outline, color: accent), title: const Text('البريد الإلكتروني'), subtitle: Text(email), trailing: const Icon(Icons.verified_user_outlined))),
+        Card(child: ListTile(leading: const Icon(Icons.person_outline, color: accent), title: const Text('الملف الشخصي'), subtitle: const Text('اسم المستخدم والاسم الظاهر والصورة والنبذة'), trailing: const Icon(Icons.chevron_left), onTap: widget.onEditProfile)),
+        const SizedBox(height: 12),
+        TextField(controller: _country, decoration: const InputDecoration(labelText: 'البلد', prefixIcon: Icon(Icons.public))),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(value: _gender, decoration: const InputDecoration(labelText: 'الجنس', prefixIcon: Icon(Icons.person)),
+          items: const [DropdownMenuItem(value: 'male', child: Text('ذكر')), DropdownMenuItem(value: 'female', child: Text('أنثى')), DropdownMenuItem(value: 'prefer_not_to_say', child: Text('أفضل عدم الإفصاح'))],
+          onChanged: (v) => setState(() => _gender = v)),
+        const SizedBox(height: 12),
+        TextField(controller: _birth, readOnly: true, decoration: const InputDecoration(labelText: 'تاريخ الميلاد', prefixIcon: Icon(Icons.calendar_month)),
+          onTap: () async { final d = await showDatePicker(context: context, initialDate: DateTime(2000,1,1), firstDate: DateTime(1900), lastDate: DateTime.now()); if (d != null) _birth.text = '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}'; setState(() {}); }),
+        const SizedBox(height: 20),
+        FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'جارٍ الحفظ...' : 'حفظ معلومات الحساب')),
+        const SizedBox(height: 12),
+        const Text('ملاحظة: البلد والجنس وتاريخ الميلاد معلومات اختيارية، ويمكن تركها فارغة.', style: TextStyle(color: Colors.grey)),
+      ]));
+  }
+}
+
+class AccountSecurityPage extends StatefulWidget {
+  const AccountSecurityPage({super.key});
+  @override
+  State<AccountSecurityPage> createState() => _AccountSecurityPageState();
+}
+class _AccountSecurityPageState extends State<AccountSecurityPage> {
+  final _password = TextEditingController();
+  final _confirm = TextEditingController();
+  bool _busy = false;
+  @override
+  void dispose() { _password.dispose(); _confirm.dispose(); super.dispose(); }
+  Future<void> _changePassword() async {
+    if (_password.text.length < 8) { _message('كلمة المرور يجب أن تكون 8 أحرف على الأقل'); return; }
+    if (_password.text != _confirm.text) { _message('كلمتا المرور غير متطابقتين'); return; }
+    setState(() => _busy = true);
+    try {
+      await Supabase.instance.client.auth.updateUser(UserAttributes(password: _password.text));
+      _password.clear(); _confirm.clear();
+      _message('تم تغيير كلمة المرور بنجاح');
+    } catch (e) { _message('تعذر تغيير كلمة المرور: $e'); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+  void _message(String s) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s))); }
+  @override
+  Widget build(BuildContext context) {
+    final auth = Supabase.instance.client.auth;
+    final user = auth.currentUser;
+    final session = auth.currentSession;
+    return Scaffold(appBar: AppBar(title: const Text('كلمة المرور وتسجيل الدخول')),
+      body: ListView(padding: const EdgeInsets.all(18), children: [
+        const Text('تغيير كلمة المرور', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        TextField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة', prefixIcon: Icon(Icons.lock_outline))),
+        const SizedBox(height: 12),
+        TextField(controller: _confirm, obscureText: true, decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور', prefixIcon: Icon(Icons.lock_reset))),
+        const SizedBox(height: 14),
+        FilledButton(onPressed: _busy ? null : _changePassword, child: Text(_busy ? 'جارٍ التحديث...' : 'تحديث كلمة المرور')),
+        const SizedBox(height: 28),
+        const Text('الجلسات النشطة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        Card(child: ListTile(leading: const Icon(Icons.phone_android, color: accent), title: const Text('هذا الجهاز - الجلسة الحالية'),
+          subtitle: Text('البريد: ${user?.email ?? '—'}\nآخر تسجيل دخول: ${user?.lastSignInAt ?? 'غير متوفر'}\nانتهاء الجلسة: ${session?.expiresAt == null ? 'غير محدد' : DateTime.fromMillisecondsSinceEpoch(session!.expiresAt! * 1000).toLocal()}'),
+          isThreeLine: true, trailing: const Icon(Icons.verified, color: Colors.green))),
+        const Text('يعرض التطبيق الجلسة الحالية فقط. إدارة الجلسات على الأجهزة الأخرى تحتاج خدمة إدارية آمنة من الخادم، لذلك لم نعرض بيانات غير متاحة أو نوهمك بإمكانية إنهائها.', style: TextStyle(color: Colors.grey, height: 1.5)),
+        const SizedBox(height: 20),
+        OutlinedButton.icon(onPressed: () async {
+          final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('تسجيل الخروج من هذا الجهاز؟'), actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تسجيل الخروج')),
+          ]));
+          if (yes == true) await auth.signOut();
+        }, icon: const Icon(Icons.logout), label: const Text('تسجيل الخروج من هذا الجهاز')),
+      ]));
+  }
+}
+
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key, required this.onEditProfile});
+  final VoidCallback onEditProfile;
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  bool _loading = true;
+  bool _saving = false;
+  bool _isPrivate = false;
+  bool _hideFollowers = false;
+  bool _hideFollowing = false;
+  bool _hideLikes = false;
+  String _commentsPermission = 'everyone';
+  String _messagesPermission = 'everyone';
+  String _storyDefaultAudience = 'followers';
+  String _mentionsPermission = 'everyone';
+  bool _showActivityStatus = true;
+  bool _showLastSeen = true;
+  bool _showProfileViews = true;
+  String _searchQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPrivacy();
+  }
+
+  Future<void> _loadPrivacy() async {
+    try {
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      if (uid == null) return;
+      final row = await Supabase.instance.client.from('profiles')
+          .select('is_private, hide_followers, hide_following, hide_likes, comments_permission, messages_permission, story_default_audience, mentions_permission, show_activity_status, show_last_seen').eq('id', uid).maybeSingle();
+      if (mounted) setState(() { _isPrivate = row?['is_private'] == true; _hideFollowers = row?['hide_followers'] == true; _hideFollowing = row?['hide_following'] == true; _hideLikes = row?['hide_likes'] == true; _commentsPermission = (row?['comments_permission'] ?? 'everyone').toString(); _messagesPermission = (row?['messages_permission'] ?? 'everyone').toString(); _storyDefaultAudience = (row?['story_default_audience'] ?? 'followers').toString(); _mentionsPermission = (row?['mentions_permission'] ?? 'everyone').toString(); _showActivityStatus = row?['show_activity_status'] != false; _showLastSeen = row?['show_last_seen'] != false; _showProfileViews = row?['show_profile_views'] != false; });
+    } catch (_) {
+      if (mounted) _showMessage('تعذر تحميل إعداد الخصوصية');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _setPrivate(bool value) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      if (uid == null) throw Exception('انتهت جلسة الحساب');
+      await Supabase.instance.client.from('profiles').update({
+        'is_private': value,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }).eq('id', uid);
+      if (mounted) {
+        setState(() => _isPrivate = value);
+        _showMessage(value
+          ? 'تم حفظ اختيار الحساب الخاص'
+          : 'تم حفظ اختيار الحساب العام');
+      }
+    } catch (e) {
+      if (mounted) _showMessage('تعذر حفظ الإعداد: $e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _setFollowVisibility({bool? followers, bool? following}) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      if (uid == null) throw Exception('انتهت جلسة الحساب');
+      final values = <String, dynamic>{};
+      if (followers != null) values['hide_followers'] = followers;
+      if (following != null) values['hide_following'] = following;
+      await Supabase.instance.client.from('profiles').update(values).eq('id', uid);
+      if (!mounted) return;
+      setState(() { if (followers != null) _hideFollowers = followers; if (following != null) _hideFollowing = following; });
+      _showMessage('تم حفظ إعدادات إخفاء القوائم');
+    } catch (e) { if (mounted) _showMessage('تعذر حفظ الإعداد: $e'); }
+    finally { if (mounted) setState(() => _saving = false); }
+  }
+
+  Future<void> _setPrivacyOption(String column, String value) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      if (uid == null) throw Exception('انتهت جلسة الحساب');
+      await Supabase.instance.client.from('profiles').update({column: value}).eq('id', uid);
+      if (!mounted) return;
+      setState(() {
+        if (column == 'comments_permission') _commentsPermission = value;
+        if (column == 'messages_permission') _messagesPermission = value;
+        if (column == 'story_default_audience') _storyDefaultAudience = value;
+        if (column == 'mentions_permission') _mentionsPermission = value;
+      });
+      _showMessage('تم حفظ إعداد الخصوصية');
+    } catch (e) { if (mounted) _showMessage('تعذر حفظ الإعداد: $e'); }
+    finally { if (mounted) setState(() => _saving = false); }
+  }
+
+  Future<void> _setPresencePrivacy(String column, bool value) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      if (uid == null) throw Exception('انتهت جلسة الحساب');
+      await Supabase.instance.client.from('profiles').update({column: value}).eq('id', uid);
+      if (mounted) {
+        setState(() { if (column == 'show_activity_status') _showActivityStatus = value; if (column == 'show_last_seen') _showLastSeen = value; });
+        _showMessage('تم حفظ إعداد الظهور');
+      }
+    } catch (e) { if (mounted) _showMessage('تعذر حفظ الإعداد: $e'); }
+    finally { if (mounted) setState(() => _saving = false); }
+  }
+
+  Future<void> _setProfileViews(bool value) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      if (uid == null) throw Exception('انتهت جلسة الحساب');
+      await Supabase.instance.client.from('profiles').update({'show_profile_views': value}).eq('id', uid);
+      if (mounted) { setState(() => _showProfileViews = value); _showMessage(value ? 'تم تشغيل سجل زيارات الملف الشخصي' : 'تم إيقاف سجل زيارات الملف الشخصي'); }
+    } catch (e) { if (mounted) _showMessage('تعذر حفظ إعداد الزيارات: $e'); }
+    finally { if (mounted) setState(() => _saving = false); }
+  }
+
+  Future<void> _setHideLikes(bool value) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      if (uid == null) throw Exception('انتهت جلسة الحساب');
+      await Supabase.instance.client.from('profiles').update({'hide_likes': value}).eq('id', uid);
+      if (mounted) { setState(() => _hideLikes = value); _showMessage('تم حفظ إعداد الإعجابات'); }
+    } catch (e) { if (mounted) _showMessage('تعذر حفظ الإعداد: $e'); }
+    finally { if (mounted) setState(() => _saving = false); }
+  }
+
+  void _choosePrivacyOption(String title, String column, String current, List<MapEntry<String,String>> options) {
+    showModalBottomSheet<void>(
+      context: context, showDragHandle: true,
+      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(padding: const EdgeInsets.all(16), child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+        ...options.map((option) => RadioListTile<String>(
+          value: option.key, groupValue: current, title: Text(option.value),
+          onChanged: (value) { if (value != null) { Navigator.pop(ctx); _setPrivacyOption(column, value); } },
+        )),
+        const SizedBox(height: 8),
+      ])),
+    );
+  }
+
+  Future<void> _chooseTheme(ThemeMode mode) async {
+    appThemeMode.value = mode;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('vedoro_theme', mode == ThemeMode.light ? 'light' : 'dark');
+  }
+
+  Future<void> _chooseLanguage(Locale locale) async {
+    appLocale.value = locale;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('vedoro_language', locale.languageCode);
+  }
+
+  void _showThemePicker() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(title: Text(appTextForLanguage(appLocale.value.languageCode, 'theme'), style: const TextStyle(fontWeight: FontWeight.bold))),
+          RadioListTile<ThemeMode>(
+            value: ThemeMode.dark,
+            groupValue: appThemeMode.value,
+            title: Text(appText(context, 'dark')),
+            secondary: const Icon(Icons.dark_mode_outlined),
+            onChanged: (value) { if (value != null) { _chooseTheme(value); Navigator.pop(sheetContext); } },
+          ),
+          RadioListTile<ThemeMode>(
+            value: ThemeMode.light,
+            groupValue: appThemeMode.value,
+            title: Text(appText(context, 'light')),
+            secondary: const Icon(Icons.light_mode_outlined),
+            onChanged: (value) { if (value != null) { _chooseTheme(value); Navigator.pop(sheetContext); } },
+          ),
+          const SizedBox(height: 12),
+        ]),
+      ),
+    );
+  }
+
+  void _showLanguagePicker() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(title: Text(appText(context, 'language'), style: const TextStyle(fontWeight: FontWeight.bold))),
+            ...supportedAppLanguages.entries.map((entry) => RadioListTile<Locale>(
+              value: entry.key,
+              groupValue: appLocale.value,
+              title: Text(entry.value),
+              onChanged: (value) { if (value != null) { _chooseLanguage(value); Navigator.pop(sheetContext); } },
+            )),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  void _openInfo(String title, String message) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Theme.of(ctx).colorScheme.surface,
+        title: Text(title),
+        content: Text(message, style: TextStyle(color: Theme.of(ctx).colorScheme.onSurface.withValues(alpha: .75), height: 1.5)),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسناً'))],
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String title) => Padding(
+    padding: const EdgeInsets.fromLTRB(18, 22, 18, 8),
+    child: Align(alignment: Alignment.centerRight, child: Text(
+      title, style: const TextStyle(color: accent, fontSize: 13, fontWeight: FontWeight.bold),
+    )),
+  );
+
+  Widget _settingTile({
+    required IconData icon, required String title, required String subtitle,
+    required VoidCallback onTap, Color? iconColor, Widget? trailing,
+  }) => ListTile(
+    contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
+    leading: Container(
+      width: 42, height: 42,
+      decoration: BoxDecoration(color: (iconColor ?? accent).withValues(alpha: .13), borderRadius: BorderRadius.circular(14)),
+      child: Icon(icon, color: iconColor ?? accent),
+    ),
+    title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+    subtitle: Text(subtitle, style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .58), fontSize: 11)),
+    trailing: trailing ?? const Icon(Icons.chevron_left_rounded, color: Colors.white38),
+  );
+
+  bool _matches(String value) => _searchQuery.trim().isEmpty ||
+      value.toLowerCase().contains(_searchQuery.trim().toLowerCase());
+
+  Widget _settingsGroup(String title, List<Widget> children) {
+    if (children.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 15, 14, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(5, 0, 5, 8),
+          child: Text(title, style: const TextStyle(
+            color: accent, fontSize: 13, fontWeight: FontWeight.bold)),
+        ),
+        Container(
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface.withValues(alpha: .72),
+            borderRadius: BorderRadius.circular(17),
+            border: Border.all(color: Theme.of(context).dividerColor.withValues(alpha: .35)),
+          ),
+          child: Column(children: [
+            for (var i = 0; i < children.length; i++) ...[
+              children[i],
+              if (i != children.length - 1)
+                Divider(height: 1, indent: 54, endIndent: 14,
+                  color: Theme.of(context).dividerColor.withValues(alpha: .35)),
+            ],
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _privacySwitch({
+    required IconData icon, required String title, required String subtitle,
+    required bool value, required ValueChanged<bool>? onChanged,
+  }) => SwitchListTile(
+    contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 2),
+    secondary: Icon(icon, color: accent, size: 23),
+    title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+    subtitle: Text(subtitle, style: TextStyle(
+      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .58), fontSize: 11)),
+    value: value, onChanged: onChanged, activeColor: accent,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final user = Supabase.instance.client.auth.currentUser;
+    final account = <Widget>[
+      if (_matches('مركز الحساب معلومات الحساب البريد الإلكتروني الملف الشخصي'))
+        _settingTile(
+          icon: Icons.person_outline_rounded, title: 'مركز الحساب',
+          subtitle: user?.email ?? 'معلوماتك الشخصية وإدارة حسابك',
+          onTap: () => Navigator.push(context, MaterialPageRoute(
+            builder: (_) => AccountInformationPage(onEditProfile: widget.onEditProfile))),
+        ),
+      if (_matches('كلمة المرور الأمان تسجيل الدخول'))
+        _settingTile(
+          icon: Icons.lock_outline_rounded, title: 'كلمة المرور والأمان',
+          subtitle: 'تغيير كلمة المرور ومراجعة الجلسة الحالية',
+          onTap: () => Navigator.push(context, MaterialPageRoute(
+            builder: (_) => const AccountSecurityPage())),
+        ),
+      if (_matches('الحسابات المحظورة الحظر'))
+        _settingTile(
+          icon: Icons.block_rounded, title: 'الحسابات المحظورة',
+          subtitle: 'عرض الحسابات التي حظرتها وإلغاء الحظر',
+          onTap: () => Navigator.push(context, MaterialPageRoute(
+            builder: (_) => const BlockedAccountsPage())),
+        ),
+    ];
+    final experience = <Widget>[
+      if (_matches('المظهر الوضع الداكن النهاري'))
+        _settingTile(
+          icon: Icons.palette_outlined, title: 'المظهر',
+          subtitle: appText(context, appThemeMode.value == ThemeMode.dark ? 'dark_enabled' : 'light_enabled'),
+          trailing: Icon(appThemeMode.value == ThemeMode.dark ? Icons.dark_mode : Icons.light_mode, color: accent),
+          onTap: _showThemePicker),
+      if (_matches('اللغة اللغات'))
+        _settingTile(
+          icon: Icons.language_rounded, title: 'اللغة',
+          subtitle: supportedAppLanguages[appLocale.value] ?? appText(context, 'language_ar'),
+          onTap: _showLanguagePicker),
+    ];
+    final privacy = <Widget>[
+      if (_matches('الحساب الخاص الخصوصية'))
+        _privacySwitch(icon: Icons.lock_person_outlined, title: 'الحساب الخاص',
+          subtitle: _loading ? 'جارٍ تحميل الإعداد...' : (_isPrivate ? 'حسابك خاص' : 'حسابك عام'),
+          value: _isPrivate, onChanged: _loading || _saving ? null : _setPrivate),
+      if (_matches('إخفاء المتابعين'))
+        _privacySwitch(icon: Icons.visibility_off_outlined, title: 'إخفاء قائمة المتابعين',
+          subtitle: 'منع الآخرين من رؤية الأشخاص الذين يتابعونك',
+          value: _hideFollowers, onChanged: _loading || _saving ? null : (v) => _setFollowVisibility(followers: v)),
+      if (_matches('إخفاء الذين أتابعهم'))
+        _privacySwitch(icon: Icons.person_off_outlined, title: 'إخفاء قائمة الذين أتابعهم',
+          subtitle: 'منع الآخرين من رؤية الحسابات التي تتابعها',
+          value: _hideFollowing, onChanged: _loading || _saving ? null : (v) => _setFollowVisibility(following: v)),
+      if (_matches('إخفاء الإعجابات'))
+        _privacySwitch(icon: Icons.favorite_border_rounded, title: 'إخفاء إعجاباتك',
+          subtitle: 'إخفاء نشاط الإعجاب عن المستخدمين الآخرين',
+          value: _hideLikes, onChanged: _loading || _saving ? null : _setHideLikes),
+      if (_matches('التعليقات'))
+        _settingTile(icon: Icons.mode_comment_outlined, title: 'من يستطيع التعليق؟',
+          subtitle: {'everyone':'الجميع','followers':'المتابعون فقط','none':'لا أحد'}[_commentsPermission]!,
+          onTap: () => _choosePrivacyOption('صلاحية التعليقات', 'comments_permission', _commentsPermission, const [
+            MapEntry('everyone','الجميع'), MapEntry('followers','المتابعون فقط'), MapEntry('none','لا أحد')])),
+      if (_matches('الرسائل مراسلتك'))
+        _settingTile(icon: Icons.mail_outline_rounded, title: 'من يستطيع مراسلتك؟',
+          subtitle: {'everyone':'الجميع','following':'الحسابات التي تتابعها فقط','none':'لا أحد'}[_messagesPermission]!,
+          onTap: () => _choosePrivacyOption('صلاحية الرسائل', 'messages_permission', _messagesPermission, const [
+            MapEntry('everyone','الجميع'), MapEntry('following','الحسابات التي تتابعها فقط'), MapEntry('none','لا أحد')])),
+      if (_matches('القصص الجمهور الافتراضي'))
+        _settingTile(icon: Icons.auto_awesome_motion_outlined, title: 'الجمهور الافتراضي للقصص',
+          subtitle: _storyDefaultAudience == 'close_friends' ? 'الأصدقاء المقرّبون' : 'المتابعون',
+          onTap: () => _choosePrivacyOption('الجمهور الافتراضي للقصص', 'story_default_audience', _storyDefaultAudience, const [
+            MapEntry('followers','المتابعون'), MapEntry('close_friends','الأصدقاء المقرّبون')])),
+      if (_matches('إخفاء قصصي'))
+        _settingTile(icon: Icons.visibility_off_outlined, title: 'إخفاء قصصي عن أشخاص',
+          subtitle: 'تحديد الأشخاص الذين لا يشاهدون قصصك',
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StoryHiddenUsersPage()))),
+      if (_matches('الإشارات'))
+        _settingTile(icon: Icons.alternate_email_rounded, title: 'من يستطيع الإشارة إليك؟',
+          subtitle: {'everyone':'الجميع','followers':'المتابعون فقط','none':'لا أحد'}[_mentionsPermission]!,
+          onTap: () => _choosePrivacyOption('صلاحية الإشارات', 'mentions_permission', _mentionsPermission, const [
+            MapEntry('everyone','الجميع'), MapEntry('followers','المتابعون فقط'), MapEntry('none','لا أحد')])),
+      if (_matches('حالة النشاط نشط'))
+        _privacySwitch(icon: Icons.circle, title: 'إظهار حالة النشاط',
+          subtitle: 'السماح للآخرين بمعرفة أنك نشط',
+          value: _showActivityStatus, onChanged: _loading || _saving ? null : (v) => _setPresencePrivacy('show_activity_status', v)),
+      if (_matches('آخر ظهور'))
+        _privacySwitch(icon: Icons.access_time_rounded, title: 'إظهار آخر ظهور',
+          subtitle: 'السماح بعرض آخر وقت نشاط لك',
+          value: _showLastSeen, onChanged: _loading || _saving ? null : (v) => _setPresencePrivacy('show_last_seen', v)),
+      if (_matches('زيارات الملف الشخصي سجل الزيارات'))
+        _privacySwitch(icon: Icons.visibility_outlined, title: 'سجل زيارات الملف الشخصي',
+          subtitle: 'السماح بتسجيل زياراتك وإظهار من زار ملفك، ويمكنك إيقافه بأي وقت',
+          value: _showProfileViews, onChanged: _loading || _saving ? null : _setProfileViews),
+    ];
+    final about = <Widget>[
+      if (_matches('حول التطبيق عن vedoro'))
+        _settingTile(icon: Icons.info_outline_rounded, title: 'حول VEDORO',
+          subtitle: 'منصتك الاجتماعية للفيديوهات والقصص والرسائل',
+          onTap: () => _openInfo('VEDORO', 'مجتمع يجمع الفيديوهات القصيرة والقصص والرسائل في تجربة واحدة.')),
+    ];
+
+    return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      appBar: AppBar(
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        elevation: 0, centerTitle: false,
+        title: const Text('الإعدادات',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 28),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+            child: TextField(
+              textAlign: TextAlign.right,
+              onChanged: (v) => setState(() => _searchQuery = v),
+              decoration: InputDecoration(
+                hintText: 'بحث في الإعدادات',
+                prefixIcon: const Icon(Icons.search_rounded),
+                filled: true,
+                fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: .55),
+                contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: BorderSide.none),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 2),
+            child: Row(children: [
+              const Icon(Icons.play_circle_fill_rounded, color: accent, size: 27),
+              const SizedBox(width: 8),
+              const Text('VEDORO', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, letterSpacing: 1)),
+              const Spacer(),
+              Text('حسابك وتجربتك', style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .55), fontSize: 12)),
+            ]),
+          ),
+          _settingsGroup('حسابك', account),
+          _settingsGroup('طريقة استخدام VEDORO', experience),
+          _settingsGroup('الخصوصية', privacy),
+          _settingsGroup('معلومات التطبيق', about),
+          if (_matches('تسجيل الخروج خروج logout'))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 20, 14, 8),
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.redAccent,
+                  side: BorderSide(color: Colors.redAccent.withValues(alpha: .65)),
+                  minimumSize: const Size.fromHeight(50),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
+                icon: const Icon(Icons.logout_rounded), label: const Text('تسجيل الخروج'),
+                onPressed: () async {
+                  final confirm = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      backgroundColor: Theme.of(context).colorScheme.surface,
+                      title: const Text('تسجيل الخروج؟'),
+                      content: const Text('هل تريد تسجيل الخروج من حساب VEDORO؟'),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+                        TextButton(onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('خروج', style: TextStyle(color: Colors.redAccent))),
+                      ]));
+                  if (confirm == true) await Supabase.instance.client.auth.signOut();
+                }),
+            ),
+          if (_searchQuery.isNotEmpty && account.isEmpty && experience.isEmpty && privacy.isEmpty && about.isEmpty)
+            const Padding(padding: EdgeInsets.all(32),
+              child: Center(child: Text('ما لقينا إعداد بهذا الاسم'))),
+          const SizedBox(height: 20),
+        ],
+      ),
+    );
+  }
+}
+
+class StoryHiddenUsersPage extends StatefulWidget {
+  const StoryHiddenUsersPage({super.key});
+  @override
+  State<StoryHiddenUsersPage> createState() => _StoryHiddenUsersPageState();
+}
+class _StoryHiddenUsersPageState extends State<StoryHiddenUsersPage> {
+  bool _loading = true;
+  final Set<String> _hidden = {};
+  List<Map<String,dynamic>> _people = [];
+  @override
+  void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    try {
+      final client=Supabase.instance.client; final uid=client.auth.currentUser!.id;
+      final following=await client.from('follows').select('followed_id').eq('follower_id',uid);
+      final ids=following.map((x)=>x['followed_id'].toString()).toList();
+      if(ids.isNotEmpty) {
+        final profiles=await client.from('profiles').select('id,username,display_name,avatar_path').inFilter('id',ids).order('username');
+        _people=profiles.map((x)=>Map<String,dynamic>.from(x)).toList();
+      }
+      final rows=await client.from('story_hidden_users').select('hidden_user_id').eq('owner_id',uid);
+      _hidden.addAll(rows.map((x)=>x['hidden_user_id'].toString()));
+    } catch(e) { if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تحميل القائمة: $e'))); }
+    finally { if(mounted) setState(()=>_loading=false); }
+  }
+  Future<void> _toggle(String id,bool value) async {
+    final client=Supabase.instance.client; final uid=client.auth.currentUser!.id;
+    try {
+      if(value) await client.from('story_hidden_users').upsert({'owner_id':uid,'hidden_user_id':id});
+      else await client.from('story_hidden_users').delete().eq('owner_id',uid).eq('hidden_user_id',id);
+      if(mounted) setState(()=>value?_hidden.add(id):_hidden.remove(id));
+    } catch(e) { if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تحديث القائمة: $e'))); }
+  }
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('إخفاء قصصي عن أشخاص')),
+    body:_loading?const Center(child:CircularProgressIndicator(color:accent)):
+      _people.isEmpty?const Center(child:Text('تابع حسابات أولاً حتى تتمكن من تحديد من تخفي عنه قصصك')):
+      ListView(children:[
+        const Padding(padding:EdgeInsets.all(16),child:Text('الأشخاص المحددون هنا لن يتمكنوا من مشاهدة قصصك الجديدة أو المميزة.',style:TextStyle(color:Colors.grey))),
+        ..._people.map((p){
+          final id=p['id'].toString(); final name=(p['display_name']??p['username']??'مستخدم').toString();
+          return SwitchListTile(
+            secondary:const CircleAvatar(child:Icon(Icons.person_outline)),
+            title:Text(name),subtitle:Text('@${p['username']??''}'),
+            value:_hidden.contains(id),onChanged:(v)=>_toggle(id,v),
+          );
+        }),
+      ]),
+  );
+}
+
+class FollowListPage extends StatefulWidget {
+  const FollowListPage({super.key, required this.userId, required this.showFollowers});
+  final String userId;
+  final bool showFollowers;
+  @override
+  State<FollowListPage> createState() => _FollowListPageState();
+}
+class _FollowListPageState extends State<FollowListPage> {
+  late Future<List<Map<String, dynamic>>> _future;
+  bool _hidden = false;
+  @override
+  void initState() { super.initState(); _future = _load(); }
+  Future<List<Map<String, dynamic>>> _load() async {
+    final client = Supabase.instance.client;
+    final me = client.auth.currentUser?.id;
+    final target = await client.from('profiles').select('hide_followers, hide_following')
+      .eq('id', widget.userId).maybeSingle();
+    final hiddenField = widget.showFollowers ? 'hide_followers' : 'hide_following';
+    _hidden = me != widget.userId && target != null && target[hiddenField] == true;
+    if (_hidden) return [];
+    final rows = widget.showFollowers
+      ? await client.from('follows').select('follower_id').eq('followed_id', widget.userId)
+      : await client.from('follows').select('followed_id').eq('follower_id', widget.userId);
+    if (rows.isEmpty) return [];
+    final ids = rows.map((r) => (widget.showFollowers ? r['follower_id'] : r['followed_id']).toString()).toList();
+    final profiles = await client.from('profiles').select('id, username, display_name, avatar_path').inFilter('id', ids);
+    return profiles.map((p) => Map<String,dynamic>.from(p)).toList();
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.showFollowers ? 'المتابعون' : 'يتابع')),
+    body: FutureBuilder<List<Map<String,dynamic>>>(future: _future, builder: (context,snapshot) {
+      if(snapshot.connectionState == ConnectionState.waiting) return const Center(child:CircularProgressIndicator(color:accent));
+      if(snapshot.hasError) return Center(child:Text('تعذر تحميل القائمة: ${snapshot.error}'));
+      if(_hidden) return const Center(child:Text('صاحب الحساب أخفى هذه القائمة'));
+      final rows=snapshot.data ?? [];
+      if(rows.isEmpty) return const Center(child:Text('لا توجد حسابات لعرضها حالياً'));
+      return ListView.builder(itemCount:rows.length,itemBuilder:(context,i) {
+        final p=rows[i]; final name=(p['display_name'] ?? p['username'] ?? 'مستخدم').toString();
+        return ListTile(leading: const CircleAvatar(child:Icon(Icons.person_outline)), title:Text(name), subtitle:Text('@${p['username'] ?? ''}'));
+      });
+    }),
+  );
+}
+
+class FollowRequestsPage extends StatefulWidget {
+  const FollowRequestsPage({super.key});
+  @override
+  State<FollowRequestsPage> createState() => _FollowRequestsPageState();
+}
+
+class _FollowRequestsPageState extends State<FollowRequestsPage> {
+  late Future<List<Map<String, dynamic>>> _requests;
+  final Set<String> _busy = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _requests = _loadRequests();
+  }
+
+  Future<List<Map<String, dynamic>>> _loadRequests() async {
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser!.id;
+    final rows = await client.from('follow_requests')
+        .select('id, requester_id, created_at')
+        .eq('target_id', uid).eq('status', 'pending')
+        .order('created_at', ascending: false);
+    if (rows.isEmpty) return [];
+    final ids = rows.map((r) => r['requester_id'].toString()).toList();
+    final profiles = await client.from('profiles')
+        .select('id, username, display_name, avatar_path')
+        .inFilter('id', ids);
+    final byId = {for (final p in profiles) p['id'].toString(): p};
+    return rows.map((r) => <String, dynamic>{
+      'id': r['id'].toString(),
+      'requester_id': r['requester_id'].toString(),
+      'profile': byId[r['requester_id'].toString()],
+    }).toList();
+  }
+
+  Future<void> _respond(Map<String, dynamic> request, bool accept) async {
+    final id = request['id'].toString();
+    if (_busy.contains(id)) return;
+    setState(() => _busy.add(id));
+    try {
+      await Supabase.instance.client.rpc('respond_to_follow_request', params: {
+        'p_request_id': id, 'p_accept': accept,
+      });
+      if (!mounted) return;
+      setState(() => _requests = _loadRequests());
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(accept ? 'تم قبول طلب المتابعة' : 'تم رفض طلب المتابعة'),
+      ));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذرت معالجة الطلب: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _busy.remove(id));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('طلبات المتابعة'),
+      actions: [IconButton(
+        tooltip: 'تحديث',
+        onPressed: () => setState(() => _requests = _loadRequests()),
+        icon: const Icon(Icons.refresh),
+      )],
+    ),
+    body: FutureBuilder<List<Map<String, dynamic>>>(
+      future: _requests,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator(color: accent));
+        }
+        if (snapshot.hasError) return Center(child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text('تعذر تحميل الطلبات: ${snapshot.error}', textAlign: TextAlign.center),
+        ));
+        final rows = snapshot.data ?? [];
+        if (rows.isEmpty) return const Center(child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.person_add_alt_1_outlined, size: 56, color: accent),
+            SizedBox(height: 12),
+            Text('ما عندك طلبات متابعة حالياً'),
+            SizedBox(height: 6),
+            Text('طلبات الحسابات الخاصة راح تظهر هنا', style: TextStyle(color: Colors.white54)),
+          ],
+        ));
+        return ListView.separated(
+          itemCount: rows.length,
+          separatorBuilder: (_, __) => const Divider(height: 1, color: Colors.white12),
+          itemBuilder: (context, index) {
+            final item = rows[index];
+            final profile = item['profile'] as Map<String, dynamic>?;
+            final username = (profile?['username'] ?? 'user').toString();
+            final displayName = (profile?['display_name'] ?? username).toString();
+            final busy = _busy.contains(item['id'].toString());
+            return ListTile(
+              leading: VedoroAvatar(path: profile?['avatar_path']?.toString(), radius: 23),
+              title: Text(displayName),
+              subtitle: Text('@$username', style: const TextStyle(color: Colors.white54)),
+              trailing: busy ? const SizedBox(
+                width: 22, height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2, color: accent),
+              ) : Wrap(spacing: 2, children: [
+                IconButton(
+                  tooltip: 'قبول',
+                  onPressed: () => _respond(item, true),
+                  icon: const Icon(Icons.check_circle, color: Colors.greenAccent),
+                ),
+                IconButton(
+                  tooltip: 'رفض',
+                  onPressed: () => _respond(item, false),
+                  icon: const Icon(Icons.cancel_outlined, color: Colors.redAccent),
+                ),
+              ]),
+            );
+          },
+        );
+      },
+    ),
+  );
+}
+
+class BlockedAccountsPage extends StatefulWidget {
+  const BlockedAccountsPage({super.key});
+  @override
+  State<BlockedAccountsPage> createState() => _BlockedAccountsPageState();
+}
+
+class _BlockedAccountsPageState extends State<BlockedAccountsPage> {
+  late Future<List<Map<String, dynamic>>> _blocked;
+  final Set<String> _busy = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _blocked = _loadBlocked();
+  }
+
+  Future<List<Map<String, dynamic>>> _loadBlocked() async {
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser!.id;
+    final rows = await client.from('user_blocks')
+        .select('blocked_id, created_at')
+        .eq('blocker_id', uid)
+        .order('created_at', ascending: false);
+    if (rows.isEmpty) return [];
+    final ids = rows.map((r) => r['blocked_id'].toString()).toList();
+    final profiles = await client.from('profiles')
+        .select('id, username, display_name, avatar_path')
+        .inFilter('id', ids);
+    final byId = {for (final p in profiles) p['id'].toString(): p};
+    return rows.map((r) {
+      final profile = byId[r['blocked_id'].toString()];
+      return <String, dynamic>{
+        'id': r['blocked_id'].toString(),
+        'created_at': r['created_at'],
+        'profile': profile,
+      };
+    }).toList();
+  }
+
+  Future<void> _unblock(Map<String, dynamic> item) async {
+    final id = item['id'].toString();
+    if (_busy.contains(id)) return;
+    final profile = item['profile'] as Map<String, dynamic>?;
+    final name = (profile?['username'] ?? 'هذا الحساب').toString();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إلغاء الحظر؟'),
+        content: Text('تريد ترفع الحظر عن @$name؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('إلغاء الحظر')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy.add(id));
+    try {
+      await Supabase.instance.client.from('user_blocks')
+          .delete()
+          .eq('blocker_id', Supabase.instance.client.auth.currentUser!.id)
+          .eq('blocked_id', id);
+      if (!mounted) return;
+      setState(() => _blocked = _loadBlocked());
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم إلغاء الحظر')),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر إلغاء الحظر: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _busy.remove(id));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('الحسابات المحظورة'),
+      actions: [
+        IconButton(
+          tooltip: 'تحديث',
+          onPressed: () => setState(() => _blocked = _loadBlocked()),
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
+    ),
+    body: FutureBuilder<List<Map<String, dynamic>>>(
+      future: _blocked,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator(color: accent));
+        }
+        if (snapshot.hasError) {
+          return Center(child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text('تعذر تحميل الحسابات المحظورة: ${snapshot.error}', textAlign: TextAlign.center),
+          ));
+        }
+        final rows = snapshot.data ?? [];
+        if (rows.isEmpty) {
+          return const Center(child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.verified_user_outlined, size: 56, color: accent),
+              SizedBox(height: 12),
+              Text('ما عندك حسابات محظورة'),
+              SizedBox(height: 6),
+              Text('الحسابات التي تحظرها راح تظهر هنا', style: TextStyle(color: Colors.white54)),
+            ],
+          ));
+        }
+        return ListView.separated(
+          itemCount: rows.length,
+          separatorBuilder: (_, __) => const Divider(height: 1, color: Colors.white12),
+          itemBuilder: (context, index) {
+            final item = rows[index];
+            final profile = item['profile'] as Map<String, dynamic>?;
+            final username = (profile?['username'] ?? 'user').toString();
+            final displayName = (profile?['display_name'] ?? username).toString();
+            return ListTile(
+              leading: VedoroAvatar(path: profile?['avatar_path']?.toString(), radius: 22),
+              title: Text('@$username'),
+              subtitle: Text(displayName),
+              trailing: TextButton(
+                onPressed: _busy.contains(item['id']) ? null : () => _unblock(item),
+                child: _busy.contains(item['id'])
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Text('إلغاء الحظر'),
+              ),
+            );
+          },
+        );
+      },
+    ),
+  );
+}
+
+class NotificationsPage extends StatefulWidget {
+  const NotificationsPage({super.key});
+  @override
+  State<NotificationsPage> createState() => _NotificationsPageState();
+}
+
+class _NotificationsPageState extends State<NotificationsPage> {
+  late final Stream<List<Map<String, dynamic>>> _notifications;
+
+  @override
+  void initState() {
+    super.initState();
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser!.id;
+    _notifications = client.from('notifications')
+        .stream(primaryKey: ['id'])
+        .eq('recipient_id', uid)
+        .order('created_at', ascending: false);
+  }
+
+  IconData _icon(String type) => switch (type) {
+    'follow' => Icons.person_add_alt_1,
+    'follow_request' => Icons.person_add_alt_rounded,
+    'follow_accepted' => Icons.verified_user_rounded,
+    'follow_rejected' => Icons.person_remove_alt_1_rounded,
+    'like' => Icons.favorite,
+    'comment' => Icons.mode_comment_outlined,
+    _ => Icons.notifications,
+  };
+
+  Color _iconColor(String type) => switch (type) {
+    'follow_request' => accent,
+    'follow_accepted' => Colors.greenAccent,
+    'follow_rejected' => Colors.redAccent,
+    'like' => Colors.pinkAccent,
+    _ => accent,
+  };
+
+  Future<void> _markRead(String id) async {
+    await Supabase.instance.client.from('notifications')
+        .update({'is_read': true}).eq('id', id);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('الإشعارات'),
+      actions: [
+        TextButton.icon(
+          onPressed: () async {
+            final uid = Supabase.instance.client.auth.currentUser?.id;
+            if (uid == null) return;
+            await Supabase.instance.client.from('notifications')
+              .update({'is_read': true}).eq('recipient_id', uid).eq('is_read', false);
+          },
+          icon: const Icon(Icons.done_all, size: 18),
+          label: const Text('قراءة الكل'),
+        ),
+      ],
+    ),
+    body: StreamBuilder<List<Map<String, dynamic>>>(
+      stream: _notifications,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Center(child: Text('تعذر تحميل الإشعارات: ${snapshot.error}'));
+        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator(color: accent));
+        final rows = snapshot.data!;
+        if (rows.isEmpty) return Center(child: Text(appTranslateText(appLocale.value.languageCode, 'ما عندك إشعارات حالياً 💜')));
+        return ListView.separated(
+          itemCount: rows.length,
+          separatorBuilder: (_, __) => const Divider(height: 1, color: Colors.white12),
+          itemBuilder: (context, index) {
+            final row = rows[index];
+            final type = (row['type'] ?? '').toString();
+            final read = row['is_read'] == true;
+            return ListTile(
+              leading: CircleAvatar(
+                backgroundColor: accent.withValues(alpha: .18),
+                child: Icon(_icon(type), color: _iconColor(type)),
+              ),
+              title: Text(row['message']?.toString() ?? 'لديك إشعار جديد'),
+              subtitle: Text(row['created_at']?.toString().replaceFirst('T', ' ').split('.').first ?? ''),
+              trailing: type == 'follow'
+                ? TextButton(onPressed: () async {
+                    final actor = row['actor_id']?.toString();
+                    final me = Supabase.instance.client.auth.currentUser?.id;
+                    if (actor == null || me == null || actor == me) return;
+                    try {
+                      final existing = await Supabase.instance.client.from('follows').select('follower_id')
+                        .eq('follower_id', me).eq('followed_id', actor).maybeSingle();
+                      if (existing == null) await Supabase.instance.client.from('follows').insert({'follower_id': me, 'followed_id': actor});
+                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تمت متابعة هذا المستخدم')));
+                    } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذرت المتابعة: $e'))); }
+                  }, child: const Text('متابعة بالمثل'))
+                : (read ? null : Container(width: 9, height: 9, decoration: const BoxDecoration(color: accent, shape: BoxShape.circle))),
+              tileColor: read ? null : accent.withValues(alpha: .06),
+              onTap: () async {
+                await _markRead(row['id'].toString());
+                if (!mounted) return;
+                if (type == 'follow_request') {
+                  await Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => const FollowRequestsPage(),
+                  ));
+                  return;
+                }
+                if (row['post_id'] != null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('تمت قراءة الإشعار')),
+                  );
+                }
+              },
+            );
+          },
+        );
+      },
+    ),
+  );
+}
+
+class _ProfilePostList extends StatelessWidget {
+  const _ProfilePostList({required this.repostsOnly});
+  final bool repostsOnly;
+
+  Future<List<Map<String, dynamic>>> _load() async {
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser!.id;
+    if (repostsOnly) {
+      final reposts = await client.from('post_reposts').select('created_at, posts(id, caption, media_path, author_id)')
+        .eq('user_id', uid).order('created_at', ascending: false);
+      return reposts.where((x) => x['posts'] != null).map((x) => Map<String, dynamic>.from(x['posts'] as Map)).toList();
+    }
+    final rows = await client.from('posts').select('id, caption, media_path, author_id')
+      .eq('author_id', uid).order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<Map<String, dynamic>>>(
+    future: _load(),
+    builder: (context, snap) {
+      if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: accent));
+      if (snap.hasError) return Center(child: Text('تعذر تحميل القائمة: ${snap.error}'));
+      final rows = snap.data ?? [];
+      if (rows.isEmpty) return Center(child: Text(repostsOnly ? 'ما عندك إعادات نشر بعد' : 'ما نشرت فيديوهات بعد', style: const TextStyle(color: Colors.white54)));
+      return ListView.separated(
+        padding: const EdgeInsets.all(12), itemCount: rows.length,
+        separatorBuilder: (_, __) => const Divider(color: Colors.white12),
+        itemBuilder: (context, i) => ListTile(
+          leading: const Icon(Icons.play_circle_outline, color: accent, size: 34),
+          title: Text((rows[i]['caption'] ?? 'فيديو بدون وصف').toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
+          subtitle: Text(repostsOnly ? 'أعدت نشره' : 'منشورك'),
+        ),
+      );
+    },
+  );
+}
+
+class CreatorAnalyticsPage extends StatefulWidget {
+  const CreatorAnalyticsPage({super.key});
+  @override
+  State<CreatorAnalyticsPage> createState() => _CreatorAnalyticsPageState();
+}
+
+class _CreatorAnalyticsPageState extends State<CreatorAnalyticsPage> {
+  late Future<List<Map<String, dynamic>>> _analytics;
+  @override
+  void initState() {
+    super.initState();
+    _analytics = _load();
+  }
+
+  Future<List<Map<String, dynamic>>> _load() async {
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser!.id;
+    final posts = await client.from('posts')
+        .select('id,caption,created_at')
+        .eq('author_id', uid)
+        .order('created_at', ascending: false)
+        .limit(50);
+    final result = <Map<String, dynamic>>[];
+    for (final post in posts) {
+      final raw = await client.rpc('get_creator_post_analytics', params: {
+        'p_post_id': post['id'],
+      });
+      final rows = List<Map<String, dynamic>>.from(raw);
+      final stats = rows.isEmpty ? <String, dynamic>{} : rows.first;
+      result.add({
+        ...Map<String, dynamic>.from(post),
+        'view_count': stats['view_count'] ?? 0,
+        'total_watch_ms': stats['total_watch_ms'] ?? 0,
+        'average_watch_ms': stats['average_watch_ms'] ?? 0,
+        'completion_count': stats['completion_count'] ?? 0,
+      });
+    }
+    return result;
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('إحصائيات صانع المحتوى'),
+      actions: [IconButton(onPressed: () => setState(() => _analytics = _load()), icon: const Icon(Icons.refresh))],
+    ),
+    body: FutureBuilder<List<Map<String, dynamic>>>(
+      future: _analytics,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator(color: accent));
+        }
+        if (snapshot.hasError) {
+          return Center(child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text('تعذر تحميل الإحصائيات: ${snapshot.error}', textAlign: TextAlign.center),
+          ));
+        }
+        final posts = snapshot.data ?? [];
+        final views = posts.fold<int>(0, (sum, p) => sum + ((p['view_count'] as num?)?.toInt() ?? 0));
+        final watched = posts.fold<int>(0, (sum, p) => sum + ((p['total_watch_ms'] as num?)?.toInt() ?? 0));
+        final completed = posts.fold<int>(0, (sum, p) => sum + ((p['completion_count'] as num?)?.toInt() ?? 0));
+        final averageWatchMs = views == 0 ? 0 : watched ~/ views;
+        final completionRate = views == 0 ? 0.0 : completed * 100 / views;
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          GridView.count(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisCount: 2,
+            childAspectRatio: 1.7,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            children: [
+              _AnalyticsTile(label: 'المشاهدات المسجلة', value: views.toString(), icon: Icons.visibility_outlined),
+              _AnalyticsTile(label: 'وقت المشاهدة', value: '${(watched / 60000).toStringAsFixed(1)} دقيقة', icon: Icons.timer_outlined),
+              _AnalyticsTile(label: 'مشاهدات مكتملة', value: completed.toString(), icon: Icons.check_circle_outline),
+              _AnalyticsTile(label: 'متوسط المشاهدة', value: '${(averageWatchMs / 1000).toStringAsFixed(1)} ث', icon: Icons.timelapse_rounded),
+              _AnalyticsTile(label: 'نسبة الإكمال', value: '${completionRate.toStringAsFixed(1)}%', icon: Icons.donut_large_rounded),
+              _AnalyticsTile(label: 'عدد الفيديوهات', value: posts.length.toString(), icon: Icons.video_library_outlined),
+            ],
+          ),
+          const SizedBox(height: 20),
+          const Text('أداء الفيديوهات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          if (posts.isEmpty) const Padding(
+            padding: EdgeInsets.all(24),
+            child: Text('انشر فيديوهاتك حتى تظهر إحصائياتها هنا.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white60)),
+          ),
+          ...posts.map((post) => Card(
+            color: Theme.of(context).colorScheme.surface,
+            child: ListTile(
+              title: Text((post['caption'] ?? 'فيديو بدون وصف').toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
+              subtitle: Text('المشاهدات: ${post['view_count']}  •  المكتملة: ${post['completion_count']}'),
+              trailing: Text('${((post['total_watch_ms'] as num).toDouble() / 60000).toStringAsFixed(1)} د', style: const TextStyle(color: accent)),
+            ),
+          )),
+        ]);
+      },
+    ),
+  );
+}
+
+class _AnalyticsTile extends StatelessWidget {
+  const _AnalyticsTile({required this.label, required this.value, required this.icon});
+  final String label;
+  final String value;
+  final IconData icon;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(14)),
+    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+      Icon(icon, color: accent),
+      const SizedBox(height: 6),
+      Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+      Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: Colors.white60)),
+    ]),
+  );
+}
+
+class AdminGemTopupsPage extends StatefulWidget {
+  const AdminGemTopupsPage({super.key});
+  @override
+  State<AdminGemTopupsPage> createState() => _AdminGemTopupsPageState();
+}
+
+class _AdminGemTopupsPageState extends State<AdminGemTopupsPage> {
+  late Future<List<Map<String, dynamic>>> _requests;
+  final Set<String> _busy = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _requests = _load();
+  }
+
+  Future<List<Map<String, dynamic>>> _load() async {
+    final rows = await Supabase.instance.client.from('gem_topup_requests')
+      .select('id,user_id,provider,amount_minor,currency,gems_requested,provider_reference,created_at')
+      .eq('status','pending').order('created_at',ascending: true);
+    return List<Map<String,dynamic>>.from(rows);
+  }
+
+  Future<void> _review(Map<String,dynamic> item, bool approve) async {
+    final id=item['id'].toString();
+    if(_busy.contains(id)) return;
+    setState(()=>_busy.add(id));
+    try {
+      await Supabase.instance.client.rpc('review_gem_topup_request',params:{
+        'p_request_id':id,'p_approve':approve,
+      });
+      if(!mounted)return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content:Text(approve?'تم تأكيد الشحن وإضافة 💎 إلى المحفظة':'تم رفض طلب الشحن'),
+      ));
+      setState(()=>_requests=_load());
+    } catch(e) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تنفيذ المراجعة: $e')));
+    } finally {
+      if(mounted)setState(()=>_busy.remove(id));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('مراجعة طلبات الشحن')),
+    body:FutureBuilder<List<Map<String,dynamic>>>(
+      future:_requests,
+      builder:(context,snapshot){
+        if(snapshot.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
+        if(snapshot.hasError)return Center(child:Text('تعذر تحميل الطلبات: ${snapshot.error}'));
+        final rows=snapshot.data??[];
+        if(rows.isEmpty)return const Center(child:Text('لا توجد طلبات شحن معلّقة'));
+        return ListView.builder(
+          padding:const EdgeInsets.all(12),itemCount:rows.length,
+          itemBuilder:(context,index){
+            final item=rows[index];final id=item['id'].toString();final busy=_busy.contains(id);
+            final provider=switch(item['provider']){
+              'mastercard'=>'Mastercard','qi_card'=>'Qi Card','google_play'=>'Google Play',
+              'zain_iraq'=>'Zain Iraq','asiacell'=>'Asiacell','korek'=>'Korek',_=>'Other',
+            };
+            return Card(child:Padding(
+              padding:const EdgeInsets.all(12),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text("${item['gems_requested']} 💎 • ${item['amount_minor']} ${item['currency']}",
+                  style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17)),
+                const SizedBox(height:5),
+                Text('الطريقة: $provider'),
+                Text("معرّف المستخدم: ${item['user_id']}"),
+                if(item['provider_reference']!=null)Text("مرجع الدفع: ${item['provider_reference']}"),
+                const SizedBox(height:10),
+                Row(children:[
+                  Expanded(child:FilledButton(
+                    onPressed:busy?null:()=>_review(item,true),
+                    child:const Text('تأكيد الدفع وإضافة 💎'),
+                  )),
+                  const SizedBox(width:8),
+                  Expanded(child:OutlinedButton(
+                    onPressed:busy?null:()=>_review(item,false),
+                    child:const Text('رفض'),
+                  )),
+                ]),
+              ]),
+            ));
+          },
+        );
+      },
+    ),
+  );
+}
+
+class AdminReviewPage extends StatefulWidget {
+  const AdminReviewPage({super.key});
+  @override
+  State<AdminReviewPage> createState() => _AdminReviewPageState();
+}
+
+class _AdminReviewPageState extends State<AdminReviewPage> {
+  late Future<List<Map<String, dynamic>>> _pending;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pending = _load();
+  }
+
+  Future<List<Map<String, dynamic>>> _load() async {
+    final rows = await Supabase.instance.client.from('posts')
+      .select('id, author_id, caption, media_path, created_at')
+      .eq('moderation_status', 'pending')
+      .order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  Future<void> _review(Map<String, dynamic> post, String status) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await Supabase.instance.client.from('posts')
+        .update({'moderation_status': status}).eq('id', post['id']);
+      if (status == 'rejected' && post['media_path'] != null) {
+        try {
+          await Supabase.instance.client.storage.from('vedoro-videos')
+            .remove([post['media_path'].toString()]);
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(status == 'approved' ? 'تمت الموافقة ونشر الفيديو 💜' : 'تم رفض الفيديو')),
+      );
+      setState(() => _pending = _load());
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر تنفيذ المراجعة: $e'), backgroundColor: Colors.red.shade700),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('مراجعة المنشورات')),
+    body: FutureBuilder<List<Map<String, dynamic>>>(
+      future: _pending,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator(color: accent));
+        }
+        if (snapshot.hasError) return Center(child: Text('تعذر تحميل الطلبات: ${snapshot.error}'));
+        final posts = snapshot.data ?? [];
+        if (posts.isEmpty) return const Center(child: Text('ماكو فيديوهات بانتظار المراجعة حالياً'));
+        return ListView.builder(
+          padding: const EdgeInsets.all(16),
+          itemCount: posts.length,
+          itemBuilder: (context, index) {
+            final post = posts[index];
+            return Card(
+              color: Theme.of(context).colorScheme.surface,
+              margin: const EdgeInsets.only(bottom: 12),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text((post['caption'] ?? '').toString().isEmpty ? 'فيديو بدون وصف' : post['caption'].toString(),
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 6),
+                  Text('صاحب المنشور: ${post['author_id']}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(child: FilledButton(
+                      onPressed: _busy ? null : () => _review(post, 'approved'),
+                      style: FilledButton.styleFrom(backgroundColor: Colors.green.shade700),
+                      child: const Text('موافقة ونشر'),
+                    )),
+                    const SizedBox(width: 10),
+                    Expanded(child: OutlinedButton(
+                      onPressed: _busy ? null : () => _review(post, 'rejected'),
+                      child: const Text('رفض'),
+                    )),
+                  ]),
+                ]),
+              ),
+            );
+          },
+        );
+      },
+    ),
+  );
+}
+
+class _ProfileStat extends StatelessWidget {
+  const _ProfileStat({required this.value, required this.label});
+  final String value;
+  final String label;
+  @override
+  Widget build(BuildContext context) => Column(children: [
+    Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+    Text(label, style: const TextStyle(color: Colors.white54)),
+  ]);
+}
+
+class SimplePage extends StatelessWidget {
+  const SimplePage({super.key, required this.icon, required this.title, required this.subtitle});
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(30),
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        const Text('VEDORO', style: TextStyle(color: accent, fontWeight: FontWeight.bold, fontSize: 27, letterSpacing: 2)),
+        const SizedBox(height: 28),
+        Icon(icon, size: 68, color: accent),
+        const SizedBox(height: 16),
+        Text(title, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 10),
+        Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60, height: 1.6)),
+      ]),
+    ),
+  );
+}).hasMatch(value)) return 'استخدم أحرفاً إنجليزية وأرقاماً وشرطة سفلية فقط';
+                return null;
+              },
             ),
             TextFormField(
               controller: displayName,
               enabled: !displayNameLocked,
+              maxLength: 40,
               decoration: InputDecoration(
                 labelText: 'الاسم الظاهر',
                 helperText: cooldownText(displayNameAvailableAt, 7),
               ),
-              validator: (v) => (v == null || v.trim().isEmpty) ? 'الاسم مطلوب' : null,
+              validator: (v) {
+                final value = (v ?? '').trim();
+                if (value.length < 2) return 'الاسم الظاهر قصير جداً';
+                if (value.length > 40) return 'الاسم الظاهر طويل جداً';
+                return null;
+              },
             ),
             TextFormField(controller: bio, maxLength: 160, maxLines: 3, decoration: const InputDecoration(labelText: 'نبذة عنك')),
             const SizedBox(height: 12),
