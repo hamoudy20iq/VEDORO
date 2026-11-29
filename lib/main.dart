@@ -17,12 +17,37 @@ final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier(ThemeMode.dark);
 final ValueNotifier<Locale> appLocale = ValueNotifier(const Locale('ar'));
 
 final supportedAppLanguages = <Locale, String>{
-  Locale('ar'): 'العربية',
-  Locale('en'): 'English',
-  Locale('ku'): 'کوردی',
-  Locale('tr'): 'Türkçe',
-  Locale('fr'): 'Français',
-  Locale('es'): 'Español',
+  const Locale('ar'): 'العربية',
+  const Locale('en'): 'English',
+  const Locale('ku'): 'کوردی',
+  const Locale('tr'): 'Türkçe',
+  const Locale('fr'): 'Français',
+  const Locale('es'): 'Español',
+  const Locale('de'): 'Deutsch',
+  const Locale('it'): 'Italiano',
+  const Locale('pt'): 'Português',
+  const Locale('ru'): 'Русский',
+  const Locale('zh'): '中文',
+  const Locale('ja'): '日本語',
+  const Locale('ko'): '한국어',
+  const Locale('hi'): 'हिन्दी',
+  const Locale('ur'): 'اردو',
+  const Locale('fa'): 'فارسی',
+  const Locale('id'): 'Bahasa Indonesia',
+  const Locale('ms'): 'Bahasa Melayu',
+  const Locale('bn'): 'বাংলা',
+  const Locale('pa'): 'ਪੰਜਾਬੀ',
+  const Locale('nl'): 'Nederlands',
+  const Locale('sv'): 'Svenska',
+  const Locale('no'): 'Norsk',
+  const Locale('da'): 'Dansk',
+  const Locale('fi'): 'Suomi',
+  const Locale('pl'): 'Polski',
+  const Locale('uk'): 'Українська',
+  const Locale('el'): 'Ελληνικά',
+  const Locale('he'): 'עברית',
+  const Locale('th'): 'ไทย',
+  const Locale('vi'): 'Tiếng Việt',
 };
 
 Future<void> main() async {
@@ -64,7 +89,6 @@ class VedoroApp extends StatelessWidget {
           GlobalCupertinoLocalizations.delegate,
         ],
         localeResolutionCallback: (locale, supported) {
-          if (locale?.languageCode == 'ku') return const Locale('en');
           return supported.firstWhere((item) => item.languageCode == locale?.languageCode,
             orElse: () => const Locale('ar'));
         },
@@ -5011,6 +5035,119 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 }
 
+class AccountInformationPage extends StatefulWidget {
+  const AccountInformationPage({super.key, required this.onEditProfile});
+  final VoidCallback onEditProfile;
+  @override
+  State<AccountInformationPage> createState() => _AccountInformationPageState();
+}
+
+class _AccountInformationPageState extends State<AccountInformationPage> {
+  final _country = TextEditingController();
+  final _birth = TextEditingController();
+  String? _gender;
+  bool _saving = false;
+  @override
+  void initState() {
+    super.initState();
+    final meta = Supabase.instance.client.auth.currentUser?.userMetadata ?? {};
+    _country.text = (meta['country'] ?? '').toString();
+    _birth.text = (meta['birth_date'] ?? '').toString();
+    _gender = meta['gender']?.toString();
+  }
+  @override
+  void dispose() { _country.dispose(); _birth.dispose(); super.dispose(); }
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    try {
+      await Supabase.instance.client.auth.updateUser(UserAttributes(data: {
+        'country': _country.text.trim(), 'birth_date': _birth.text.trim(), 'gender': _gender,
+      }));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ معلومات الحساب')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر الحفظ: $e')));
+    } finally { if (mounted) setState(() => _saving = false); }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final user = Supabase.instance.client.auth.currentUser;
+    final email = user?.email ?? '—';
+    return Scaffold(appBar: AppBar(title: const Text('معلومات الحساب')),
+      body: ListView(padding: const EdgeInsets.all(18), children: [
+        Card(child: ListTile(leading: const Icon(Icons.mail_outline, color: accent), title: const Text('البريد الإلكتروني'), subtitle: Text(email), trailing: const Icon(Icons.verified_user_outlined))),
+        Card(child: ListTile(leading: const Icon(Icons.person_outline, color: accent), title: const Text('الملف الشخصي'), subtitle: const Text('اسم المستخدم والاسم الظاهر والصورة والنبذة'), trailing: const Icon(Icons.chevron_left), onTap: widget.onEditProfile)),
+        const SizedBox(height: 12),
+        TextField(controller: _country, decoration: const InputDecoration(labelText: 'البلد', prefixIcon: Icon(Icons.public))),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(value: _gender, decoration: const InputDecoration(labelText: 'الجنس', prefixIcon: Icon(Icons.person)),
+          items: const [DropdownMenuItem(value: 'male', child: Text('ذكر')), DropdownMenuItem(value: 'female', child: Text('أنثى')), DropdownMenuItem(value: 'prefer_not_to_say', child: Text('أفضل عدم الإفصاح'))],
+          onChanged: (v) => setState(() => _gender = v)),
+        const SizedBox(height: 12),
+        TextField(controller: _birth, readOnly: true, decoration: const InputDecoration(labelText: 'تاريخ الميلاد', prefixIcon: Icon(Icons.calendar_month)),
+          onTap: () async { final d = await showDatePicker(context: context, initialDate: DateTime(2000,1,1), firstDate: DateTime(1900), lastDate: DateTime.now()); if (d != null) _birth.text = '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}'; setState(() {}); }),
+        const SizedBox(height: 20),
+        FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'جارٍ الحفظ...' : 'حفظ معلومات الحساب')),
+        const SizedBox(height: 12),
+        const Text('ملاحظة: البلد والجنس وتاريخ الميلاد معلومات اختيارية، ويمكن تركها فارغة.', style: TextStyle(color: Colors.grey)),
+      ]));
+  }
+}
+
+class AccountSecurityPage extends StatefulWidget {
+  const AccountSecurityPage({super.key});
+  @override
+  State<AccountSecurityPage> createState() => _AccountSecurityPageState();
+}
+class _AccountSecurityPageState extends State<AccountSecurityPage> {
+  final _password = TextEditingController();
+  final _confirm = TextEditingController();
+  bool _busy = false;
+  @override
+  void dispose() { _password.dispose(); _confirm.dispose(); super.dispose(); }
+  Future<void> _changePassword() async {
+    if (_password.text.length < 8) { _message('كلمة المرور يجب أن تكون 8 أحرف على الأقل'); return; }
+    if (_password.text != _confirm.text) { _message('كلمتا المرور غير متطابقتين'); return; }
+    setState(() => _busy = true);
+    try {
+      await Supabase.instance.client.auth.updateUser(UserAttributes(password: _password.text));
+      _password.clear(); _confirm.clear();
+      _message('تم تغيير كلمة المرور بنجاح');
+    } catch (e) { _message('تعذر تغيير كلمة المرور: $e'); }
+    finally { if (mounted) setState(() => _busy = false); }
+  }
+  void _message(String s) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s))); }
+  @override
+  Widget build(BuildContext context) {
+    final auth = Supabase.instance.client.auth;
+    final user = auth.currentUser;
+    final session = auth.currentSession;
+    return Scaffold(appBar: AppBar(title: const Text('كلمة المرور وتسجيل الدخول')),
+      body: ListView(padding: const EdgeInsets.all(18), children: [
+        const Text('تغيير كلمة المرور', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        TextField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور الجديدة', prefixIcon: Icon(Icons.lock_outline))),
+        const SizedBox(height: 12),
+        TextField(controller: _confirm, obscureText: true, decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور', prefixIcon: Icon(Icons.lock_reset))),
+        const SizedBox(height: 14),
+        FilledButton(onPressed: _busy ? null : _changePassword, child: Text(_busy ? 'جارٍ التحديث...' : 'تحديث كلمة المرور')),
+        const SizedBox(height: 28),
+        const Text('الجلسات النشطة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        Card(child: ListTile(leading: const Icon(Icons.phone_android, color: accent), title: const Text('هذا الجهاز - الجلسة الحالية'),
+          subtitle: Text('البريد: ${user?.email ?? '—'}\nآخر تسجيل دخول: ${user?.lastSignInAt ?? 'غير متوفر'}\nانتهاء الجلسة: ${session?.expiresAt == null ? 'غير محدد' : DateTime.fromMillisecondsSinceEpoch(session!.expiresAt! * 1000).toLocal()}'),
+          isThreeLine: true, trailing: const Icon(Icons.verified, color: Colors.green))),
+        const Text('يعرض التطبيق الجلسة الحالية فقط. إدارة الجلسات على الأجهزة الأخرى تحتاج خدمة إدارية آمنة من الخادم، لذلك لم نعرض بيانات غير متاحة أو نوهمك بإمكانية إنهائها.', style: TextStyle(color: Colors.grey, height: 1.5)),
+        const SizedBox(height: 20),
+        OutlinedButton.icon(onPressed: () async {
+          final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('تسجيل الخروج من هذا الجهاز؟'), actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تسجيل الخروج')),
+          ]));
+          if (yes == true) await auth.signOut();
+        }, icon: const Icon(Icons.logout), label: const Text('تسجيل الخروج من هذا الجهاز')),
+      ]));
+  }
+}
+
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.onEditProfile});
   final VoidCallback onEditProfile;
@@ -5184,24 +5321,12 @@ class _SettingsPageState extends State<SettingsPage> {
           _settingTile(
             icon: Icons.person_outline_rounded, title: appText(context, 'account_info'),
             subtitle: user?.email ?? appText(context, 'manage_profile'),
-            onTap: widget.onEditProfile,
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AccountInformationPage(onEditProfile: widget.onEditProfile))),
           ),
           _settingTile(
             icon: Icons.lock_outline_rounded, title: appText(context, 'security'),
-            subtitle: appText(context, 'security_sub'),
-            onTap: () async {
-              final email = Supabase.instance.client.auth.currentUser?.email;
-              if (email == null || email.isEmpty) {
-                _openInfo('تعذر إرسال الرابط', 'لا يوجد بريد إلكتروني مرتبط بهذا الحساب.');
-                return;
-              }
-              try {
-                await Supabase.instance.client.auth.resetPasswordForEmail(email);
-                if (mounted) _openInfo('تحقق من بريدك', 'أرسلنا رابط تغيير كلمة المرور إلى $email');
-              } catch (_) {
-                if (mounted) _openInfo('لم يتم الإرسال', 'تعذر إرسال رابط تغيير كلمة المرور. حاول لاحقاً.');
-              }
-            },
+            subtitle: 'تغيير كلمة المرور ومراجعة الجلسة الحالية',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountSecurityPage())),
           ),
           _sectionTitle(appText(context, 'appearance_language')),
           _settingTile(
