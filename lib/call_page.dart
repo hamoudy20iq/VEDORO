@@ -29,6 +29,8 @@ class _VedoroCallPageState extends State<VedoroCallPage> {
   final Map<String, RTCVideoRenderer> _remoteRenderers = {};
   final Map<String, String> _names = {};
   final Set<String> _sentOffers = {};
+  final Set<String> _handledSignals = {};
+  final Map<String, List<RTCIceCandidate>> _pendingIce = {};
   MediaStream? _localStream;
   RealtimeChannel? _signalChannel;
   RealtimeChannel? _participantChannel;
@@ -153,6 +155,8 @@ class _VedoroCallPageState extends State<VedoroCallPage> {
   }
 
   Future<void> _handleSignal(Map<String, dynamic> row) async {
+    final signalId = row['id']?.toString();
+    if (signalId != null && !_handledSignals.add(signalId)) return;
     if (row['to_user'] != _client.auth.currentUser?.id ||
         row['from_user'] == _client.auth.currentUser?.id) return;
     final type = row['signal_type']?.toString();
@@ -161,17 +165,27 @@ class _VedoroCallPageState extends State<VedoroCallPage> {
     final pc = await _peer(remoteId);
     if (type == 'offer') {
       await pc.setRemoteDescription(RTCSessionDescription(payload['sdp'] as String, payload['type'] as String));
+      final pending = _pendingIce.remove(remoteId) ?? [];
+      for (final candidate in pending) { await pc.addCandidate(candidate); }
       final answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       await _sendSignal(remoteId, 'answer', {'sdp': answer.sdp, 'type': answer.type});
     } else if (type == 'answer') {
       await pc.setRemoteDescription(RTCSessionDescription(payload['sdp'] as String, payload['type'] as String));
+      final pending = _pendingIce.remove(remoteId) ?? [];
+      for (final candidate in pending) { await pc.addCandidate(candidate); }
     } else if (type == 'ice') {
-      await pc.addCandidate(RTCIceCandidate(
+      final candidate = RTCIceCandidate(
         payload['candidate'] as String,
         payload['sdpMid'] as String?,
         payload['sdpMLineIndex'] as int?,
-      ));
+      );
+      final description = await pc.getRemoteDescription();
+      if (description == null) {
+        (_pendingIce[remoteId] ??= []).add(candidate);
+      } else {
+        await pc.addCandidate(candidate);
+      }
     }
   }
 
