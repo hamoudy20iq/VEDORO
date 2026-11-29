@@ -6269,7 +6269,10 @@ class _SettingsPageState extends State<SettingsPage> {
     ),
     title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
     subtitle: Text(subtitle, style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .58), fontSize: 11)),
-    trailing: trailing ?? const Icon(Icons.chevron_left_rounded, color: Colors.white3  bool _matches(String value) => _searchQuery.trim().isEmpty ||
+    trailing: trailing ?? const Icon(Icons.chevron_left_rounded, color: Colors.white38),
+  );
+
+  bool _matches(String value) => _searchQuery.trim().isEmpty ||
       value.toLowerCase().contains(_searchQuery.trim().toLowerCase());
 
   Widget _settingsGroup(String title, List<Widget> children) {
@@ -6490,9 +6493,6 @@ class _SettingsPageState extends State<SettingsPage> {
               child: Center(child: Text('ما لقينا إعداد بهذا الاسم'))),
           const SizedBox(height: 20),
         ],
-      ),
-    );
-  }      ],
       ),
     );
   }
