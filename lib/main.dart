@@ -5059,18 +5059,18 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
   Future<void> _profileActions(Map<String, dynamic> p) async {
     final username = (p['username'] ?? 'user').toString();
     final displayName = (p['display_name'] ?? username).toString();
-    final link = 'https://vedoro.com/profile/' + widget.userId;
+    final accountText = 'VEDORO: @' + username + ' (ID: ' + widget.userId + ')';
     await showModalBottomSheet<void>(context: context, showDragHandle: true,
       builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
         const ListTile(title: Text('خيارات الحساب')),
         ListTile(leading: const Icon(Icons.share_outlined), title: const Text('مشاركة الحساب'), onTap: () async {
           Navigator.pop(ctx);
-          await SharePlus.instance.share(ShareParams(text: displayName + ' (@' + username + ') على VEDORO\n' + link));
+          await SharePlus.instance.share(ShareParams(text: displayName + ' (@' + username + ') على VEDORO\n' + accountText));
         }),
-        ListTile(leading: const Icon(Icons.link), title: const Text('نسخ رابط الحساب'), onTap: () async {
-          await Clipboard.setData(ClipboardData(text: link));
+        ListTile(leading: const Icon(Icons.link), title: const Text('نسخ معرّف الحساب'), onTap: () async {
+          await Clipboard.setData(ClipboardData(text: accountText));
           if (ctx.mounted) Navigator.pop(ctx);
-          _profileNotice('تم نسخ رابط الحساب');
+          _profileNotice('تم نسخ معرّف الحساب');
         }),
         const Divider(height: 1),
         ListTile(leading: const Icon(Icons.block, color: Colors.red), title: const Text('حظر الحساب'), onTap: () { Navigator.pop(ctx); _blockProfileAccount(); }),
@@ -5079,6 +5079,29 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
       ])));
   }
 
+  Future<void> _openProfileMessage(Map<String, dynamic> profile) async {
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser?.id;
+    if (uid == null) { _profileNotice('سجّل الدخول أولاً'); return; }
+    try {
+      // Follow the same direct-conversation creation contract used by MessagesPage.
+      final conversation = await client.from('conversations').insert({
+        'created_by': uid, 'is_group': false,
+      }).select('id').single();
+      final conversationId = conversation['id'].toString();
+      await client.from('conversation_members').insert([
+        {'conversation_id': conversationId, 'user_id': uid},
+        {'conversation_id': conversationId, 'user_id': widget.userId},
+      ]);
+      if (!mounted) return;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(
+        conversationId: conversationId,
+        title: '@' + (profile['username'] ?? 'user').toString(),
+      )));
+    } catch (e) {
+      _profileNotice('تعذر بدء المحادثة: ' + e.toString());
+    }
+  }
   Future<void> _blockProfileAccount() async {
     final uid = Supabase.instance.client.auth.currentUser?.id;
     if (uid == null) { _profileNotice('سجّل الدخول أولاً'); return; }
@@ -5161,6 +5184,11 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                 if (mounted) setState(() => _data = _load());
               } catch (e) { _profileNotice('تعذرت المتابعة: ' + e.toString()); }
             }, child: Text(data['following'] == true ? 'تتابعه' : 'متابعة'))),
+            const SizedBox(width: 8),
+            Expanded(child: OutlinedButton.icon(
+              onPressed: () => _openProfileMessage(p),
+              icon: const Icon(Icons.mail_outline), label: const Text('رسالة'),
+            )),
             const SizedBox(width: 8),
             IconButton.filledTonal(tooltip: 'مشاركة وخيارات الحساب', onPressed: () => _profileActions(p), icon: const Icon(Icons.share_outlined)),
           ]),
