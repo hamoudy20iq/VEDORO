@@ -2771,6 +2771,13 @@ class _StoryTrayState extends State<StoryTray> {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(children: [
               const Expanded(child: Text('القصص', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
+              IconButton(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const StoryArchivePage(),
+                )),
+                tooltip: 'أرشيف القصص',
+                icon: const Icon(Icons.archive_outlined, color: accent, size: 20),
+              ),
               IconButton(onPressed: _manageCloseFriends, tooltip: 'الأصدقاء المفضلون', icon: const Icon(Icons.people_alt_outlined, color: Colors.green, size: 20)),
             ]),
           ),
@@ -6085,7 +6092,7 @@ class _ProfilePageState extends State<ProfilePage> {
           const Divider(height: 1, color: Colors.white12),
           Expanded(
             child: DefaultTabController(
-              length: 2,
+              length: 1,
               child: Column(
                 children: [
                   const TabBar(
@@ -6862,6 +6869,97 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
+
+class StoryArchivePage extends StatefulWidget {
+  const StoryArchivePage({super.key});
+
+  @override
+  State<StoryArchivePage> createState() => _StoryArchivePageState();
+}
+
+class _StoryArchivePageState extends State<StoryArchivePage> {
+  late Future<List<Map<String, dynamic>>> _archive;
+
+  @override
+  void initState() {
+    super.initState();
+    _archive = _loadArchive();
+  }
+
+  Future<List<Map<String, dynamic>>> _loadArchive() async {
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser?.id;
+    if (uid == null) return [];
+    final rows = await client.from('stories')
+        .select('id, media_path, media_type, caption, created_at, expires_at')
+        .eq('user_id', uid)
+        .order('created_at', ascending: false)
+        .limit(200);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('أرشيف القصص')),
+    body: FutureBuilder<List<Map<String, dynamic>>>(
+      future: _archive,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator(color: accent));
+        }
+        if (snapshot.hasError) {
+          return Center(child: Text('تعذر تحميل الأرشيف: ${snapshot.error}'));
+        }
+        final stories = snapshot.data ?? [];
+        if (stories.isEmpty) {
+          return const Center(child: Text('لا توجد قصص محفوظة في الأرشيف بعد'));
+        }
+        return RefreshIndicator(
+          onRefresh: () async => setState(() => _archive = _loadArchive()),
+          child: ListView.separated(
+            padding: const EdgeInsets.all(12),
+            itemCount: stories.length,
+            separatorBuilder: (_, __) => const Divider(color: Colors.white12),
+            itemBuilder: (context, index) {
+              final story = stories[index];
+              final path = story['media_path']?.toString() ?? '';
+              final isVideo = story['media_type']?.toString().startsWith('video') == true;
+              final url = path.isEmpty ? null : Supabase.instance.client.storage
+                  .from('vedoro-stories').getPublicUrl(path);
+              final expires = DateTime.tryParse(story['expires_at']?.toString() ?? '');
+              final isExpired = expires != null && expires.isBefore(DateTime.now());
+              return ListTile(
+                leading: url == null ? const Icon(Icons.broken_image_outlined) :
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: SizedBox(width: 54, height: 54,
+                      child: isVideo
+                        ? const ColoredBox(color: Colors.black26,
+                            child: Icon(Icons.play_circle_outline, color: Colors.white))
+                        : Image.network(url, fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined)),
+                    ),
+                  ),
+                title: Text((story['caption'] ?? 'قصة بدون وصف').toString(),
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(isExpired ? 'انتهت مدة القصة' : 'قصة نشطة'),
+                trailing: Text(
+                  DateTime.tryParse(story['created_at']?.toString() ?? '')?.toLocal()
+                      .toString().split('.').first ?? '',
+                  style: const TextStyle(fontSize: 10, color: Colors.white54),
+                ),
+                onTap: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => StoryViewerPage(stories: [story]),
+                )),
+              );
+            },
+          ),
+        );
+      },
+    ),
+  );
+}
+
 class StoryHiddenUsersPage extends StatefulWidget {
   const StoryHiddenUsersPage({super.key});
   @override
@@ -7406,38 +7504,102 @@ class _NotificationsPageState extends State<NotificationsPage> {
   );
 }
 
-class _ProfilePostList extends StatelessWidget {
+class _ProfilePostList extends StatefulWidget {
   const _ProfilePostList({required this.repostsOnly});
   final bool repostsOnly;
 
+  @override
+  State<_ProfilePostList> createState() => _ProfilePostListState();
+}
+
+class _ProfilePostListState extends State<_ProfilePostList> {
+  late Future<List<Map<String, dynamic>>> _posts;
+
+  @override
+  void initState() {
+    super.initState();
+    _posts = _load();
+  }
+
   Future<List<Map<String, dynamic>>> _load() async {
     final client = Supabase.instance.client;
-    final uid = client.auth.currentUser!.id;
-    if (repostsOnly) {
-      final reposts = await client.from('post_reposts').select('created_at, posts(id, caption, media_path, author_id)')
-        .eq('user_id', uid).order('created_at', ascending: false);
-      return reposts.where((x) => x['posts'] != null).map((x) => Map<String, dynamic>.from(x['posts'] as Map)).toList();
+    final uid = client.auth.currentUser?.id;
+    if (uid == null) return [];
+    if (widget.repostsOnly) {
+      final reposts = await client.from('post_reposts')
+          .select('created_at, posts(id, caption, media_path, author_id, is_pinned)')
+          .eq('user_id', uid).order('created_at', ascending: false);
+      return reposts.where((x) => x['posts'] != null)
+          .map((x) => Map<String, dynamic>.from(x['posts'] as Map)).toList();
     }
-    final rows = await client.from('posts').select('id, caption, media_path, author_id')
-      .eq('author_id', uid).order('created_at', ascending: false);
+    final rows = await client.from('posts')
+        .select('id, caption, media_path, author_id, is_pinned, created_at')
+        .eq('author_id', uid)
+        .order('is_pinned', ascending: false)
+        .order('created_at', ascending: false);
     return List<Map<String, dynamic>>.from(rows);
+  }
+
+  Future<void> _togglePin(Map<String, dynamic> post) async {
+    final pinned = post['is_pinned'] == true;
+    try {
+      await Supabase.instance.client.rpc('set_post_pinned', params: {
+        'p_post_id': post['id'],
+        'p_is_pinned': !pinned,
+      });
+      if (!mounted) return;
+      setState(() => _posts = _load());
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(pinned ? 'تم إلغاء تثبيت الفيديو' : 'تم تثبيت الفيديو في ملفك الشخصي 📌'),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      final message = e.toString().contains('at most three')
+          ? 'يمكنك تثبيت 3 فيديوهات كحد أقصى'
+          : 'تعذر تغيير التثبيت: $e';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    }
   }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<Map<String, dynamic>>>(
-    future: _load(),
+    future: _posts,
     builder: (context, snap) {
-      if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: accent));
+      if (snap.connectionState == ConnectionState.waiting) {
+        return const Center(child: CircularProgressIndicator(color: accent));
+      }
       if (snap.hasError) return Center(child: Text('تعذر تحميل القائمة: ${snap.error}'));
       final rows = snap.data ?? [];
-      if (rows.isEmpty) return Center(child: Text(repostsOnly ? 'ما عندك إعادات نشر بعد' : 'ما نشرت فيديوهات بعد', style: const TextStyle(color: Colors.white54)));
-      return ListView.separated(
-        padding: const EdgeInsets.all(12), itemCount: rows.length,
-        separatorBuilder: (_, __) => const Divider(color: Colors.white12),
-        itemBuilder: (context, i) => ListTile(
-          leading: const Icon(Icons.play_circle_outline, color: accent, size: 34),
-          title: Text((rows[i]['caption'] ?? 'فيديو بدون وصف').toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
-          subtitle: Text(repostsOnly ? 'أعدت نشره' : 'منشورك'),
+      if (rows.isEmpty) {
+        return Center(child: Text(
+          widget.repostsOnly ? 'ما عندك إعادات نشر بعد' : 'ما نشرت فيديوهات بعد',
+          style: const TextStyle(color: Colors.white54),
+        ));
+      }
+      return RefreshIndicator(
+        onRefresh: () async => setState(() => _posts = _load()),
+        child: ListView.separated(
+          padding: const EdgeInsets.all(12),
+          itemCount: rows.length,
+          separatorBuilder: (_, __) => const Divider(color: Colors.white12),
+          itemBuilder: (context, i) {
+            final post = rows[i];
+            final pinned = post['is_pinned'] == true;
+            return ListTile(
+              leading: Icon(pinned ? Icons.push_pin : Icons.play_circle_outline,
+                  color: accent, size: 30),
+              title: Text((post['caption'] ?? 'فيديو بدون وصف').toString(),
+                  maxLines: 2, overflow: TextOverflow.ellipsis),
+              subtitle: Text(pinned ? 'مثبّت في ملفك الشخصي' :
+                  (widget.repostsOnly ? 'أعدت نشره' : 'منشورك')),
+              trailing: widget.repostsOnly ? null : IconButton(
+                tooltip: pinned ? 'إلغاء التثبيت' : 'تثبيت الفيديو',
+                icon: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                    color: pinned ? accent : null),
+                onPressed: () => _togglePin(post),
+              ),
+            );
+          },
         ),
       );
     },
