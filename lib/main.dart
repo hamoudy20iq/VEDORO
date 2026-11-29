@@ -3758,7 +3758,7 @@ class _MessagesPageState extends State<MessagesPage> {
         IconButton(onPressed: () => setState(() => _chats = _loadChats()), icon: const Icon(Icons.refresh_rounded), tooltip: 'تحديث المحادثات'),
         IconButton(onPressed: _newGroup, icon: const Icon(Icons.group_add_outlined, color: accent), tooltip: 'إنشاء مجموعة'),
         IconButton(onPressed: _newChat, icon: const Icon(Icons.edit_square, color: accent), tooltip: 'محادثة جديدة'),
-      ]),
+      ])),
     const Padding(padding: EdgeInsets.fromLTRB(12, 0, 12, 6), child: StoryTray()),
     Expanded(
       child: FutureBuilder<List<Map<String, dynamic>>>(
