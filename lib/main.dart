@@ -5172,6 +5172,9 @@ class _SettingsPageState extends State<SettingsPage> {
   String _commentsPermission = 'everyone';
   String _messagesPermission = 'everyone';
   String _storyDefaultAudience = 'followers';
+  String _mentionsPermission = 'everyone';
+  bool _showActivityStatus = true;
+  bool _showLastSeen = true;
 
   @override
   void initState() {
@@ -5184,8 +5187,8 @@ class _SettingsPageState extends State<SettingsPage> {
       final uid = Supabase.instance.client.auth.currentUser?.id;
       if (uid == null) return;
       final row = await Supabase.instance.client.from('profiles')
-          .select('is_private, hide_followers, hide_following, hide_likes, comments_permission, messages_permission, story_default_audience').eq('id', uid).maybeSingle();
-      if (mounted) setState(() { _isPrivate = row?['is_private'] == true; _hideFollowers = row?['hide_followers'] == true; _hideFollowing = row?['hide_following'] == true; _hideLikes = row?['hide_likes'] == true; _commentsPermission = (row?['comments_permission'] ?? 'everyone').toString(); _messagesPermission = (row?['messages_permission'] ?? 'everyone').toString(); _storyDefaultAudience = (row?['story_default_audience'] ?? 'followers').toString(); });
+          .select('is_private, hide_followers, hide_following, hide_likes, comments_permission, messages_permission, story_default_audience, mentions_permission, show_activity_status, show_last_seen').eq('id', uid).maybeSingle();
+      if (mounted) setState(() { _isPrivate = row?['is_private'] == true; _hideFollowers = row?['hide_followers'] == true; _hideFollowing = row?['hide_following'] == true; _hideLikes = row?['hide_likes'] == true; _commentsPermission = (row?['comments_permission'] ?? 'everyone').toString(); _messagesPermission = (row?['messages_permission'] ?? 'everyone').toString(); _storyDefaultAudience = (row?['story_default_audience'] ?? 'followers').toString(); _mentionsPermission = (row?['mentions_permission'] ?? 'everyone').toString(); _showActivityStatus = row?['show_activity_status'] != false; _showLastSeen = row?['show_last_seen'] != false; });
     } catch (_) {
       if (mounted) _showMessage('تعذر تحميل إعداد الخصوصية');
     } finally {
@@ -5245,8 +5248,24 @@ class _SettingsPageState extends State<SettingsPage> {
         if (column == 'comments_permission') _commentsPermission = value;
         if (column == 'messages_permission') _messagesPermission = value;
         if (column == 'story_default_audience') _storyDefaultAudience = value;
+        if (column == 'mentions_permission') _mentionsPermission = value;
       });
       _showMessage('تم حفظ إعداد الخصوصية');
+    } catch (e) { if (mounted) _showMessage('تعذر حفظ الإعداد: $e'); }
+    finally { if (mounted) setState(() => _saving = false); }
+  }
+
+  Future<void> _setPresencePrivacy(String column, bool value) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      if (uid == null) throw Exception('انتهت جلسة الحساب');
+      await Supabase.instance.client.from('profiles').update({column: value}).eq('id', uid);
+      if (mounted) {
+        setState(() { if (column == 'show_activity_status') _showActivityStatus = value; if (column == 'show_last_seen') _showLastSeen = value; });
+        _showMessage('تم حفظ إعداد الظهور');
+      }
     } catch (e) { if (mounted) _showMessage('تعذر حفظ الإعداد: $e'); }
     finally { if (mounted) setState(() => _saving = false); }
   }
@@ -5490,6 +5509,34 @@ class _SettingsPageState extends State<SettingsPage> {
             ]),
           ),
           _settingTile(
+            icon: Icons.visibility_off_outlined, title: 'إخفاء قصصي عن أشخاص',
+            subtitle: 'اختيار حسابات محددة لا تشاهد قصصك',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StoryHiddenUsersPage())),
+          ),
+          _settingTile(
+            icon: Icons.alternate_email_rounded, title: 'من يستطيع الإشارة إليك؟',
+            subtitle: {'everyone':'الجميع','followers':'المتابعون فقط','none':'لا أحد'}[_mentionsPermission]!,
+            onTap: () => _choosePrivacyOption('صلاحية الإشارات', 'mentions_permission', _mentionsPermission, const [
+              MapEntry('everyone','الجميع'), MapEntry('followers','المتابعون فقط'), MapEntry('none','لا أحد'),
+            ]),
+          ),
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal:18),
+            secondary: const Icon(Icons.circle, color: Colors.green),
+            title: const Text('إظهار حالة النشاط'),
+            subtitle: const Text('السماح للآخرين بمعرفة أنك نشط عندما تتوفر حالة النشاط'),
+            value: _showActivityStatus,
+            onChanged: _loading || _saving ? null : (v)=>_setPresencePrivacy('show_activity_status',v),
+          ),
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal:18),
+            secondary: const Icon(Icons.access_time, color: accent),
+            title: const Text('إظهار آخر ظهور'),
+            subtitle: const Text('السماح بعرض آخر وقت نشاط لك'),
+            value: _showLastSeen,
+            onChanged: _loading || _saving ? null : (v)=>_setPresencePrivacy('show_last_seen',v),
+          ),
+          _settingTile(
             icon: Icons.notifications_none_rounded, title: 'الإشعارات',
             subtitle: 'عرض تنبيهات النشاط والرسائل',
             onTap: () => _openInfo('الإشعارات',
@@ -5535,6 +5582,58 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
   }
+}
+
+class StoryHiddenUsersPage extends StatefulWidget {
+  const StoryHiddenUsersPage({super.key});
+  @override
+  State<StoryHiddenUsersPage> createState() => _StoryHiddenUsersPageState();
+}
+class _StoryHiddenUsersPageState extends State<StoryHiddenUsersPage> {
+  bool _loading = true;
+  final Set<String> _hidden = {};
+  List<Map<String,dynamic>> _people = [];
+  @override
+  void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    try {
+      final client=Supabase.instance.client; final uid=client.auth.currentUser!.id;
+      final following=await client.from('follows').select('followed_id').eq('follower_id',uid);
+      final ids=following.map((x)=>x['followed_id'].toString()).toList();
+      if(ids.isNotEmpty) {
+        final profiles=await client.from('profiles').select('id,username,display_name,avatar_path').inFilter('id',ids).order('username');
+        _people=profiles.map((x)=>Map<String,dynamic>.from(x)).toList();
+      }
+      final rows=await client.from('story_hidden_users').select('hidden_user_id').eq('owner_id',uid);
+      _hidden.addAll(rows.map((x)=>x['hidden_user_id'].toString()));
+    } catch(e) { if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تحميل القائمة: $e'))); }
+    finally { if(mounted) setState(()=>_loading=false); }
+  }
+  Future<void> _toggle(String id,bool value) async {
+    final client=Supabase.instance.client; final uid=client.auth.currentUser!.id;
+    try {
+      if(value) await client.from('story_hidden_users').upsert({'owner_id':uid,'hidden_user_id':id});
+      else await client.from('story_hidden_users').delete().eq('owner_id',uid).eq('hidden_user_id',id);
+      if(mounted) setState(()=>value?_hidden.add(id):_hidden.remove(id));
+    } catch(e) { if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر تحديث القائمة: $e'))); }
+  }
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('إخفاء قصصي عن أشخاص')),
+    body:_loading?const Center(child:CircularProgressIndicator(color:accent)):
+      _people.isEmpty?const Center(child:Text('تابع حسابات أولاً حتى تتمكن من تحديد من تخفي عنه قصصك')):
+      ListView(children:[
+        const Padding(padding:EdgeInsets.all(16),child:Text('الأشخاص المحددون هنا لن يتمكنوا من مشاهدة قصصك الجديدة أو المميزة.',style:TextStyle(color:Colors.grey))),
+        ..._people.map((p){
+          final id=p['id'].toString(); final name=(p['display_name']??p['username']??'مستخدم').toString();
+          return SwitchListTile(
+            secondary:const CircleAvatar(child:Icon(Icons.person_outline)),
+            title:Text(name),subtitle:Text('@${p['username']??''}'),
+            value:_hidden.contains(id),onChanged:(v)=>_toggle(id,v),
+          );
+        }),
+      ]),
+  );
 }
 
 class FollowListPage extends StatefulWidget {
