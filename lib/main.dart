@@ -5905,7 +5905,7 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: 'رصيدك والهدايا وطلبات الشحن',
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GemWalletPage())),
           ),
-          _sectionTitle(appText(context, 'privacy_interaction')),
+          _sectionTitle('الخصوصية'),
           SwitchListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 18),
             secondary: Container(
