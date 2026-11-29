@@ -5385,7 +5385,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     child: Row(
                       children: [
                         IconButton(
-                          tooltip: 'القائمة',
+                          tooltip: 'الإعدادات',
                           onPressed: () => Navigator.push(context, MaterialPageRoute(
                             builder: (_) => SettingsPage(
                               onEditProfile: () async {
@@ -6306,7 +6306,7 @@ class _SettingsPageState extends State<SettingsPage> {
       appBar: AppBar(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         elevation: 0, centerTitle: false,
-        title: const Text('الإعدادات والنشاط',
+        title: const Text('الإعدادات',
           style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
       ),
       body: ListView(
@@ -6340,7 +6340,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           _settingsGroup('حسابك', account),
           _settingsGroup('طريقة استخدام VEDORO', experience),
-          _settingsGroup('الخصوصية والتفاعل', privacy),
+          _settingsGroup('الخصوصية', privacy),
           _settingsGroup('معلومات التطبيق', about),
           if (_matches('تسجيل الخروج خروج logout'))
             Padding(
