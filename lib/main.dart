@@ -890,12 +890,7 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
                 _feedModeTabs(),
                 IconButton(tooltip: 'بحث واستكشاف', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExplorePage())), icon: const Icon(Icons.search_rounded, color: Colors.white, size: 25)),
               ]),
-              FilledButton.tonalIcon(
-                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BoshnawPage())),
-                icon: const Icon(Icons.camera_alt_rounded, size: 18),
-                label: const Text('BOS HNAW'),
-                style: FilledButton.styleFrom(backgroundColor: accent.withValues(alpha: .22), foregroundColor: Colors.white),
-              ),
+
             ]),
           )),
         ]),
