@@ -3127,11 +3127,13 @@ class _StoryInteractionPanelState extends State<_StoryInteractionPanel> {
         : const SizedBox.shrink();
       final type = item['interaction_type'].toString();
       final options = (item['options'] as List? ?? []).map((x) => x.toString()).toList();
-      return FutureBuilder<Map<String, dynamic>?>(
-        future: Supabase.instance.client.from('story_interaction_responses').select('answer')
-          .eq('interaction_id', item['id']).eq('user_id', Supabase.instance.client.auth.currentUser!.id).maybeSingle(),
+      return FutureBuilder<List<Map<String, dynamic>>>(
+        future: Supabase.instance.client.from('story_interaction_responses').select('user_id, answer')
+          .eq('interaction_id', item['id']),
         builder: (context, responseSnap) {
-          final mine = responseSnap.data?['answer']?.toString();
+          final responses = responseSnap.data ?? [];
+          final uid = Supabase.instance.client.auth.currentUser!.id;
+          final mine = responses.where((r) => r['user_id'] == uid).map((r) => r['answer'].toString()).firstOrNull;
           final decorative = type == 'music' || type == 'sticker';
           return Container(
             margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), padding: const EdgeInsets.all(9),
@@ -3157,6 +3159,21 @@ class _StoryInteractionPanelState extends State<_StoryInteractionPanel> {
                         style: TextStyle(color: result.data! ? accent : Colors.orangeAccent))
                     : const SizedBox(height: 14, width: 14, child: CircularProgressIndicator(strokeWidth: 2)),
                 ),
+              if (widget.isOwner && !decorative) ...[
+                Text('عدد المشاركات: ${responses.length}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                if (type == 'question')
+                  ...responses.take(5).map((r) => Align(alignment: Alignment.centerRight,
+                    child: Padding(padding: const EdgeInsets.only(top: 4),
+                      child: Text('• ${r['answer']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11))))),
+                if (type == 'poll' || type == 'quiz')
+                  ...options.map((option) {
+                    final count = responses.where((r) => r['answer'] == option).length;
+                    return Padding(padding: const EdgeInsets.only(top: 3), child: Row(children: [
+                      Expanded(child: Text(option, style: const TextStyle(fontSize: 11))),
+                      Text('$count', style: const TextStyle(fontSize: 11, color: accent)),
+                    ]));
+                  }),
+              ],
               if (widget.isOwner) TextButton.icon(onPressed: _create, icon: const Icon(Icons.edit, size: 15), label: const Text('تعديل التفاعل')),
             ]),
           );
