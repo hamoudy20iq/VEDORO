@@ -9,6 +9,7 @@ import 'package:gal/gal.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:record/record.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:share_plus/share_plus.dart';
 import 'call_page.dart';
 import 'auth_gate.dart';
 import 'app_localizations.dart';
@@ -707,7 +708,10 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 7, 12, 0),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              _feedModeTabs(),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                _feedModeTabs(),
+                IconButton(tooltip: 'بحث واستكشاف', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExplorePage())), icon: const Icon(Icons.search_rounded, color: Colors.white, size: 25)),
+              ]),
               FilledButton.tonalIcon(
                 onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BoshnawPage())),
                 icon: const Icon(Icons.camera_alt_rounded, size: 18),
@@ -767,7 +771,10 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
           SafeArea(child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 7, 12, 0),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              _feedModeTabs(),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                _feedModeTabs(),
+                IconButton(tooltip: 'بحث واستكشاف', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExplorePage())), icon: const Icon(Icons.search_rounded, color: Colors.white, size: 25)),
+              ]),
               FilledButton.tonalIcon(
                 onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BoshnawPage())),
                 icon: const Icon(Icons.camera_alt_rounded, size: 18),
@@ -3476,7 +3483,6 @@ class _ExplorePageState extends State<ExplorePage> {
   Widget build(BuildContext context) => SafeArea(child: Padding(
     padding: const EdgeInsets.all(18),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const StoryTray(),
       const SizedBox(height: 10),
       TextField(
         controller: _search,
@@ -3736,34 +3742,19 @@ class _MessagesPageState extends State<MessagesPage> {
     }
   }
 
-  int _section = 0;
-
   @override
   Widget build(BuildContext context) => SafeArea(child: Column(children: [
     Padding(padding: const EdgeInsets.fromLTRB(20, 18, 16, 10), child: Row(children: [
-      Expanded(child: Text(_section == 0 ? 'الرسائل' : 'اكتشف', style: const TextStyle(fontSize: 27, fontWeight: FontWeight.bold))),
-      if (_section == 0) ...[
+      const Expanded(child: Text('الرسائل', style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold))),
+      
         IconButton(onPressed: () => setState(() => _chats = _loadChats()), icon: const Icon(Icons.refresh_rounded), tooltip: 'تحديث المحادثات'),
         IconButton(onPressed: _newGroup, icon: const Icon(Icons.group_add_outlined, color: accent), tooltip: 'إنشاء مجموعة'),
         IconButton(onPressed: _newChat, icon: const Icon(Icons.edit_square, color: accent), tooltip: 'محادثة جديدة'),
       ],
     ])),
-    Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: SegmentedButton<int>(
-        segments: const [
-          ButtonSegment(value: 0, label: Text('المحادثات'), icon: Icon(Icons.chat_bubble_outline)),
-          ButtonSegment(value: 1, label: Text('اكتشف'), icon: Icon(Icons.explore_outlined)),
-        ],
-        selected: {_section},
-        onSelectionChanged: (value) => setState(() => _section = value.first),
-        showSelectedIcon: false,
-      ),
-    ),
+    const Padding(padding: EdgeInsets.fromLTRB(12, 0, 12, 6), child: StoryTray()),
     Expanded(
-      child: _section == 1
-        ? const ExplorePage()
-        : FutureBuilder<List<Map<String, dynamic>>>(
+      child: FutureBuilder<List<Map<String, dynamic>>>(
             future: _chats,
             builder: (context, snap) {
               if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: accent));
@@ -5486,9 +5477,14 @@ class _ProfilePageState extends State<ProfilePage> {
                           color: Theme.of(context).colorScheme.surface,
                           child: ListTile(
                             leading: const Icon(Icons.visibility_outlined, color: accent),
-                            title: const Text('زيارات الملف الشخصي'),
-                            subtitle: Text(viewSnap.hasError ? 'تعذر تحميل الزيارات' : 'آخر الزيارات • $count'),
-                            trailing: const Icon(Icons.chevron_left_rounded),
+                            dense: true,
+                            visualDensity: const VisualDensity(horizontal: 0, vertical: -3),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+                            minLeadingWidth: 28,
+                            leading: const Icon(Icons.visibility_outlined, color: accent, size: 20),
+                            title: const Text('زيارات الملف الشخصي', style: TextStyle(fontSize: 13)),
+                            subtitle: Text(viewSnap.hasError ? 'تعذر تحميل الزيارات' : 'آخر الزيارات • $count', style: const TextStyle(fontSize: 11)),
+                            trailing: const Icon(Icons.chevron_left_rounded, size: 18),
                             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileViewsPage())),
                           ),
                         );
@@ -5500,8 +5496,9 @@ class _ProfilePageState extends State<ProfilePage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(displayName, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-                        const Text('منشئ محتوى رقمي', style: TextStyle(color: Colors.white60, fontSize: 12)),
+                        Text(displayName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 2),
+                        Text('@$username', style: const TextStyle(color: Colors.white60, fontSize: 12)),
                         if (bio.isNotEmpty) ...[
                           const SizedBox(height: 5),
                           Text(bio, maxLines: 4, overflow: TextOverflow.ellipsis,
@@ -5559,9 +5556,14 @@ class _ProfilePageState extends State<ProfilePage> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: OutlinedButton(
-                            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('مشاركة الملف الشخصي قيد الإعداد')),
-                            ),
+                            onPressed: () async {
+                              final profileUrl = 'https://vedoro.app/@$username';
+                              try {
+                                await SharePlus.instance.share(ShareParams(text: '$displayName (@$username) على VEDORO\n$profileUrl'));
+                              } catch (e) {
+                                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذرت مشاركة الملف: $e')));
+                              }
+                            },
                             style: OutlinedButton.styleFrom(
                               foregroundColor: Colors.white,
                               side: const BorderSide(color: Colors.white24),
