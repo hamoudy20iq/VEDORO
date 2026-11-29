@@ -5382,7 +5382,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           ),
                         if (p['verification_status'] == 'pending')
                           const Text('طلب التوثيق قيد مراجعة الإدارة',
-                            style: TextStyle(color: Colors.amberAccent, fontSize: 11)),
+                            style: TextStyle(color: accent, fontSize: 11)),
                       ],
                     ),
                   ),
@@ -6557,7 +6557,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
   };
 
   Color _iconColor(String type) => switch (type) {
-    'follow_request' => Colors.amberAccent,
+    'follow_request' => accent,
     'follow_accepted' => Colors.greenAccent,
     'follow_rejected' => Colors.redAccent,
     'like' => Colors.pinkAccent,
