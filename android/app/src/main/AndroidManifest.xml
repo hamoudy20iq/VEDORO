@@ -31,6 +31,12 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="com.example.vedoro" android:host="login-callback"/>
             </intent-filter>
+            <intent-filter android:label="VEDORO payment return">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="com.example.vedoro" android:host="payment-result"/>
+            </intent-filter>
         </activity>
         <meta-data
             android:name="flutterEmbedding"
