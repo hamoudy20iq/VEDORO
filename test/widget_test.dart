@@ -1,11 +1,22 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:vedoro/main.dart';
 
 void main() {
-  testWidgets('VEDORO app starts', (WidgetTester tester) async {
-    await tester.pumpWidget(const VedoroApp());
+  setUpAll(() async {
+    await Supabase.initialize(
+      url: 'https://example.supabase.co',
+      publishableKey: 'sb_publishable_test_key',
+    );
+  });
 
-    expect(find.text('VEDORO'), findsWidgets);
-    expect(find.text('الرئيسية'), findsOneWidget);
+  testWidgets('VEDORO authentication screen starts without a backend request',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const VedoroApp());
+    await tester.pump();
+
+    expect(find.text('VEDORO'), findsOneWidget);
+    expect(find.text('البريد الإلكتروني'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
