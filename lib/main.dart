@@ -1198,42 +1198,54 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('مشاركة الفيديو', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 22),
-              Row(
+              const Text('خيارات الفيديو', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 16),
+              Wrap(
+                alignment: WrapAlignment.spaceAround,
+                runAlignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  Expanded(child: _ShareOption(
+                  SizedBox(width: 88, child: _ShareOption(
+                    icon: Icons.speed_rounded, label: 'سرعة التشغيل',
+                    onTap: () { Navigator.pop(sheetContext); _showPlaybackSpeed(); },
+                  )),
+                  SizedBox(width: 88, child: _ShareOption(
+                    icon: Icons.download_rounded, label: 'تنزيل الفيديو',
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _showActionError('ميزة تنزيل الفيديو قيد التجهيز.');
+                    },
+                  )),
+                  SizedBox(width: 88, child: _ShareOption(
                     icon: Icons.link_rounded, label: 'نسخ الرابط',
                     onTap: () { Navigator.pop(sheetContext); _copyVideoLink(); },
                   )),
-                  Expanded(child: _ShareOption(
+                  SizedBox(width: 88, child: _ShareOption(
                     icon: Icons.add_photo_alternate_outlined, label: 'إضافة إلى القصة',
                     onTap: () { Navigator.pop(sheetContext); _addVideoToStory(); },
                   )),
-                  Expanded(child: _ShareOption(
+                  SizedBox(width: 88, child: _ShareOption(
                     icon: Icons.repeat_rounded, label: 'إعادة نشر',
                     onTap: () {
                       Navigator.pop(sheetContext);
                       _showActionError('ميزة إعادة النشر قيد التجهيز.');
                     },
                   )),
-                  Expanded(child: _ShareOption(
-                    icon: Icons.download_rounded, label: 'تنزيل',
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      _showActionError('نعمل على تجهيز تنزيل الفيديو مع علامة VEDORO المائية.');
-                    },
-                  )),
-                  Expanded(child: _ShareOption(
+                  SizedBox(width: 88, child: _ShareOption(
                     icon: Icons.campaign_outlined, label: 'ترويج',
                     onTap: () {
                       Navigator.pop(sheetContext);
                       _showActionError('ميزة ترويج الفيديو قيد التجهيز.');
                     },
                   )),
+                  SizedBox(width: 88, child: _ShareOption(
+                    icon: Icons.flag_outlined, label: 'إبلاغ',
+                    onTap: () { Navigator.pop(sheetContext); _reportPost(); },
+                  )),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
             ],
           ),
         ),
@@ -1540,17 +1552,15 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const CircleAvatar(radius: 20, backgroundColor: Colors.white24, child: Icon(Icons.person, size: 22, color: Colors.white)),
             const SizedBox(height: 10),
-            _ActionButton(icon: liked ? Icons.favorite : Icons.favorite_border, label: '$likeCount', color: liked ? Colors.pinkAccent : Colors.white, onTap: _toggleLike),
+            _ActionButton(icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, label: '$likeCount', color: liked ? Colors.pinkAccent : Colors.white, onTap: _toggleLike),
             const SizedBox(height: 9),
-            _ActionButton(icon: Icons.mode_comment_outlined, label: '$commentCount', onTap: showComments),
+            _ActionButton(icon: Icons.mode_comment_rounded, label: '$commentCount', onTap: showComments),
             const SizedBox(height: 9),
-            _ActionButton(icon: saved ? Icons.bookmark : Icons.bookmark_border, label: saved ? 'محفوظ' : 'حفظ', color: saved ? accent : Colors.white, onTap: _toggleSaved),
+            _ActionButton(icon: saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, label: saved ? 'محفوظ' : 'حفظ', color: saved ? accent : Colors.white, onTap: _toggleSaved),
             const SizedBox(height: 9),
-            _ActionButton(icon: Icons.share_outlined, label: 'مشاركة', onTap: _showShareOptions),
+            _ActionButton(icon: Icons.share_rounded, label: 'مشاركة', onTap: _showShareOptions),
             const SizedBox(height: 9),
             _ActionButton(icon: Icons.music_note_rounded, label: 'الصوت', onTap: _openAudioDetails, onLongPress: _toggleMute),
-            const SizedBox(height: 9),
-            _ActionButton(icon: Icons.speed, label: '${playbackSpeed}x', onTap: _showPlaybackSpeed),
           ]),
         ),
         if (widget.video.status == 'pending')
