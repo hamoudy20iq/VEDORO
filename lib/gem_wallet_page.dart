@@ -161,16 +161,152 @@ class _GemWalletPageState extends State<GemWalletPage> {
     }
   }
 
-  Widget _section(String title) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 22, 16, 10),
-    child: Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+  void _showInfo(String title, String message) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF171020),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 22, 22, 28),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 42, height: 4,
+              decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(8))),
+            const SizedBox(height: 18),
+            Icon(Icons.auto_awesome_rounded, color: _gemAccent, size: 34),
+            const SizedBox(height: 12),
+            Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Text(message, textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white70, height: 1.6)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  void _showLedger() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF130D1B),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false, initialChildSize: .72, maxChildSize: .92, minChildSize: .45,
+        builder: (ctx, controller) => ListView(
+          controller: controller,
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
+          children: [
+            Center(child: Container(width: 42, height: 4,
+              decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(8)))),
+            const SizedBox(height: 18),
+            const Text('المعاملات', textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 16),
+            const Text('طلبات الشحن', style: TextStyle(color: _gemAccent, fontWeight: FontWeight.bold)),
+            if (_topups.isEmpty)
+              const Padding(padding: EdgeInsets.all(18), child: Text('لا توجد طلبات شحن بعد', textAlign: TextAlign.center))
+            else
+              ..._topups.map((item) => ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const CircleAvatar(backgroundColor: Color(0x332D1B45),
+                  child: Icon(Icons.receipt_long_rounded, color: _gemAccent)),
+                title: Text('${item['gems_requested']} 💎 عبر ${_providerName(item['provider'].toString())}'),
+                subtitle: Text('${item['amount_minor']} د.ع • ${_statusName(item['status'].toString())}'),
+              )),
+            const Divider(color: Colors.white12, height: 28),
+            const Text('سجل حركة الجواهر', style: TextStyle(color: _gemAccent, fontWeight: FontWeight.bold)),
+            if (_transactions.isEmpty)
+              const Padding(padding: EdgeInsets.all(18), child: Text('لا توجد حركات مسجلة بعد', textAlign: TextAlign.center))
+            else
+              ..._transactions.map((item) {
+                final amount = (item['amount'] as num).toInt();
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(amount >= 0 ? Icons.add_circle_outline : Icons.remove_circle_outline,
+                    color: amount >= 0 ? Colors.greenAccent : Colors.redAccent),
+                  title: Text(item['description']?.toString() ?? item['transaction_type'].toString()),
+                  trailing: Text('${amount > 0 ? '+' : ''}$amount 💎',
+                    style: TextStyle(color: amount >= 0 ? Colors.greenAccent : Colors.redAccent,
+                      fontWeight: FontWeight.bold)),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _walletShortcut({
+    required IconData icon,
+    required String title,
+    required VoidCallback onTap,
+  }) => InkWell(
+    borderRadius: BorderRadius.circular(18),
+    onTap: onTap,
+    child: Container(
+      padding: const EdgeInsets.symmetric(vertical: 17, horizontal: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1B1522),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _gemAccent.withValues(alpha: .20)),
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          width: 55, height: 55,
+          decoration: BoxDecoration(
+            color: _gemAccent.withValues(alpha: .16),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(color: _gemAccent.withValues(alpha: .35)),
+          ),
+          child: Icon(icon, color: _gemAccent, size: 27),
+        ),
+        const SizedBox(height: 10),
+        Text(title, textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+      ]),
+    ),
   );
+
+  Widget _walletCard({required Widget child, EdgeInsets padding = const EdgeInsets.all(16)}) =>
+      Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          color: const Color(0xFF17121D),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: _gemAccent.withValues(alpha: .28)),
+          boxShadow: [
+            BoxShadow(color: _gemAccent.withValues(alpha: .07), blurRadius: 20, spreadRadius: 1),
+          ],
+        ),
+        child: child,
+      );
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xFF08060D),
     appBar: AppBar(
-      title: const Text('محفظة 💎'),
-      actions: [IconButton(onPressed: () => setState(() => _load = _refresh()), icon: const Icon(Icons.refresh))],
+      backgroundColor: const Color(0xFF08060D),
+      elevation: 0,
+      centerTitle: true,
+      title: const Text('المحفظة', style: TextStyle(fontWeight: FontWeight.w800)),
+      leading: IconButton(
+        tooltip: 'إعدادات المحفظة',
+        onPressed: () => _showInfo('إعدادات المحفظة',
+          'يمكنك متابعة رصيد الجواهر وطلبات الشحن وسجل الحركات من هذه الصفحة.'),
+        icon: const Icon(Icons.settings_outlined, color: Colors.white),
+      ),
+      actions: [
+        IconButton(
+          tooltip: 'تحديث',
+          onPressed: () => setState(() => _load = _refresh()),
+          icon: const Icon(Icons.refresh_rounded),
+        ),
+      ],
     ),
     body: FutureBuilder<void>(
       future: _load,
@@ -181,99 +317,175 @@ class _GemWalletPageState extends State<GemWalletPage> {
         if (snapshot.hasError && _gifts.isEmpty) {
           return Center(child: Text('تعذر تحميل المحفظة: ${snapshot.error}'));
         }
+        final lastTopup = _topups.isEmpty ? null : _topups.first;
         return RefreshIndicator(
+          color: _gemAccent,
+          backgroundColor: const Color(0xFF17121D),
           onRefresh: _refresh,
           child: ListView(
-            padding: const EdgeInsets.only(bottom: 30),
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
             children: [
-              Container(
-                margin: const EdgeInsets.all(16),
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Color(0xFF39266B), Color(0xFF171720)]),
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: Column(children: [
-                  const Text('رصيدك', style: TextStyle(color: Colors.white70)),
-                  const SizedBox(height: 8),
-                  Text('💎 \$_balance', style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: Colors.white)),
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    width: double.infinity,
+              const SizedBox(height: 6),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const Icon(Icons.diamond_rounded, color: _gemAccent, size: 24),
+                const SizedBox(width: 8),
+                const Text('VEDORO', style: TextStyle(
+                  fontSize: 17, fontWeight: FontWeight.w900, letterSpacing: 1.4)),
+              ]),
+              const SizedBox(height: 14),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const Text('الرصيد المقدر USD',
+                  style: TextStyle(fontSize: 16, color: Colors.white70)),
+                const SizedBox(width: 8),
+                const Icon(Icons.visibility_outlined, color: _gemAccent, size: 19),
+              ]),
+              const SizedBox(height: 4),
+              const Text('0.00', textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 48, fontWeight: FontWeight.w900, letterSpacing: 1.2)),
+              const SizedBox(height: 5),
+              const Text('لا يوجد رصيد نقدي قابل للسحب حالياً',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 10, color: Colors.white38)),
+              const SizedBox(height: 24),
+              _walletCard(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                        const Text('الجواهر', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                        const SizedBox(width: 6),
+                        const Icon(Icons.diamond_rounded, color: _gemAccent, size: 18),
+                      ]),
+                      const SizedBox(height: 4),
+                      Text('$_balance', style: const TextStyle(
+                        fontSize: 31, fontWeight: FontWeight.w900, color: Colors.white)),
+                    ]),
+                  ),
+                  const SizedBox(width: 14),
+                  Container(width: 1, height: 55, color: _gemAccent.withValues(alpha: .45)),
+                  const SizedBox(width: 14),
+                  Expanded(
                     child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _gemAccent,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
                       onPressed: _requestTopup,
-                      icon: const Icon(Icons.add_card_rounded),
-                      label: const Text('طلب شحن 💎'),
+                      icon: const Icon(Icons.add_rounded, size: 19),
+                      label: const Text('الحصول على جواهر',
+                        textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                     ),
                   ),
                 ]),
               ),
-              _section('طرق الدفع المتاحة لطلب الشحن'),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16),
-                child: Wrap(spacing: 8, runSpacing: 8, children: [
-                  Chip(label: Text('Mastercard')),
-                  Chip(label: Text('Qi Card')),
-                  Chip(label: Text('Google Play')),
-                  Chip(label: Text('Zain')),
-                  Chip(label: Text('Asiacell')),
-                  Chip(label: Text('Korek')),
-                ]),
-              ),
-              _section('الهدايا المتاحة'),
-              if (_gifts.isEmpty)
-                const Padding(padding: EdgeInsets.all(20), child: Text('لا توجد هدايا حالياً'))
-              else
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: _gifts.length,
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3, childAspectRatio: .92, crossAxisSpacing: 8, mainAxisSpacing: 8,
+              const SizedBox(height: 18),
+              InkWell(
+                onTap: _showLedger,
+                borderRadius: BorderRadius.circular(18),
+                child: _walletCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+                  child: Row(children: [
+                    const Icon(Icons.chevron_left_rounded, color: Colors.white70),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        lastTopup == null
+                          ? 'عرض سجل الشحن والحركات'
+                          : 'آخر طلب: ${lastTopup['amount_minor']} د.ع',
+                        style: const TextStyle(color: Colors.white60, fontSize: 12),
+                      ),
                     ),
-                    itemBuilder: (context, index) {
-                      final gift = _gifts[index];
-                      return Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(8),
-                          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                            Text(gift['emoji']?.toString() ?? '🎁', style: const TextStyle(fontSize: 28)),
-                            const SizedBox(height: 5),
-                            Text(gift['name']?.toString() ?? 'هدية', maxLines: 1, overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                            const SizedBox(height: 4),
-                            Text("💎 ${gift['gem_cost']}", style: const TextStyle(color: _gemAccent, fontWeight: FontWeight.bold)),
-                          ]),
-                        ),
-                      );
-                    },
-                  ),
+                    const Text('المعاملات', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                    const SizedBox(width: 10),
+                    const Icon(Icons.receipt_long_rounded, color: _gemAccent, size: 23),
+                  ]),
                 ),
-              _section('طلبات الشحن'),
-              if (_topups.isEmpty)
-                const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('ما عندك طلبات شحن بعد'))
-              else
-                ..._topups.map((item) => ListTile(
-                  leading: const Icon(Icons.receipt_long_outlined, color: _gemAccent),
-                  title: Text("${item['gems_requested']} 💎 عبر ${_providerName(item['provider'].toString())}"),
-                  subtitle: Text("${item['amount_minor']} د.ع • ${_statusName(item['status'].toString())}"),
-                )),
-              _section('سجل الحركة'),
-              if (_transactions.isEmpty)
-                const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('ماكو حركات مسجلة بعد'))
-              else
-                ..._transactions.map((item) {
-                  final amount = (item['amount'] as num).toInt();
-                  return ListTile(
-                    leading: Icon(amount >= 0 ? Icons.add_circle_outline : Icons.remove_circle_outline,
-                      color: amount >= 0 ? Colors.green : Colors.redAccent),
-                    title: Text(item['description']?.toString() ?? item['transaction_type'].toString()),
-                    trailing: Text("${amount > 0 ? '+' : ''}$amount 💎",
-                      style: TextStyle(color: amount >= 0 ? Colors.green : Colors.redAccent, fontWeight: FontWeight.bold)),
-                  );
-                }),
+              ),
+              const SizedBox(height: 16),
+              InkWell(
+                onTap: () => _showInfo('VEDORO LIVE FEST',
+                  'شارك في البثوث والفعاليات القادمة واجمع الجواهر والمكافآت عند إطلاق نظام الفعاليات.'),
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.centerRight, end: Alignment.centerLeft,
+                      colors: [Color(0xFF28113F), Color(0xFF120C1B), Color(0xFF35134D)],
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: _gemAccent.withValues(alpha: .55)),
+                    boxShadow: [BoxShadow(color: _gemAccent.withValues(alpha: .12), blurRadius: 18)],
+                  ),
+                  child: Row(children: [
+                    Container(
+                      width: 65, height: 65,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _gemAccent.withValues(alpha: .18),
+                      ),
+                      child: const Icon(Icons.emoji_events_rounded, color: _gemAccent, size: 38),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      const Text('VEDORO LIVE FEST',
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 5),
+                      const Text('احصل على مكافآت من خلال المهام اليومية',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.4)),
+                    ])),
+                    const Icon(Icons.chevron_left_rounded, color: Colors.white70),
+                  ]),
+                ),
+              ),
+              const SizedBox(height: 16),
+              _walletCard(
+                padding: const EdgeInsets.all(14),
+                child: GridView.count(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  crossAxisCount: 3,
+                  childAspectRatio: .92,
+                  crossAxisSpacing: 10,
+                  mainAxisSpacing: 10,
+                  children: [
+                    _walletShortcut(
+                      icon: Icons.event_available_rounded, title: 'الفعاليات',
+                      onTap: () => _showInfo('فعاليات VEDORO',
+                        'سيتم عرض المسابقات والفعاليات ومواعيدها هنا عند إطلاقها.')),
+                    _walletShortcut(
+                      icon: Icons.bar_chart_rounded, title: 'الربح',
+                      onTap: _showLedger),
+                    _walletShortcut(
+                      icon: Icons.redeem_rounded, title: 'مكافآت LIVE',
+                      onTap: () => _showInfo('مكافآت LIVE',
+                        'ستظهر هنا مكافآت البث المباشر والهدايا بعد تفعيل نظام المكافآت.')),
+                    _walletShortcut(
+                      icon: Icons.workspace_premium_outlined, title: 'مدير الاشتراكات',
+                      onTap: () => _showInfo('مدير الاشتراكات',
+                        'لا توجد اشتراكات مدفوعة مفعّلة في VEDORO حالياً.')),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+              const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(Icons.diamond_outlined, color: _gemAccent, size: 17),
+                SizedBox(width: 6),
+                Text('VEDORO', style: TextStyle(
+                  color: _gemAccent, fontWeight: FontWeight.w900, letterSpacing: 1.4)),
+              ]),
+              const SizedBox(height: 8),
+              const Text(
+                'الجواهر رصيد افتراضي داخل VEDORO وتُستخدم للهدايا والميزات داخل التطبيق. لا تمثل قيمة نقدية ولا يمكن سحبها حالياً.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white38, fontSize: 10, height: 1.6),
+              ),
+              const SizedBox(height: 16),
             ],
           ),
         );
