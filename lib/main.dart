@@ -6085,7 +6085,7 @@ class _ProfilePageState extends State<ProfilePage> {
           const Divider(height: 1, color: Colors.white12),
           Expanded(
             child: DefaultTabController(
-              length: 2,
+              length: 1,
               child: Column(
                 children: [
                   const TabBar(
