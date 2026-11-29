@@ -155,8 +155,8 @@ class _AuthScreenState extends State<AuthScreen> {
 
   String _normalizedPhone() {
     var value = _phone.text.trim().replaceAll(RegExp(r'[\s()-]'), '');
-    if (value.startsWith('00')) value = '+\${value.substring(2)}';
-    if (value.startsWith('0')) value = '+964\${value.substring(1)}';
+    if (value.startsWith('00')) value = '+' + value.substring(2);
+    if (value.startsWith('0')) value = '+964' + value.substring(1);
     if (RegExp(r'^7[0-9]{9}$').hasMatch(value)) value = '+964$value';
     if (RegExp(r'^964[0-9]{10}$').hasMatch(value)) value = '+$value';
     return value;
