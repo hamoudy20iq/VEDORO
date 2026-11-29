@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
+import 'package:filmkit/filmkit.dart';
 import 'package:gal/gal.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:record/record.dart';
@@ -334,7 +335,6 @@ class CreateVideoSheet extends StatefulWidget {
   final VoidCallback onUploaded;
   final String? audioSourcePostId;
   final String? audioLabel;
-
   @override
   State<CreateVideoSheet> createState() => _CreateVideoSheetState();
 }
@@ -343,146 +343,185 @@ class _CreateVideoSheetState extends State<CreateVideoSheet> {
   final _picker = ImagePicker();
   final _caption = TextEditingController();
   XFile? _video;
+  File? _editedVideo;
+  VideoPlayerController? _preview;
   bool _busy = false;
+  bool _editing = false;
+  File get _uploadFile => _editedVideo ?? File(_video!.path);
 
   @override
-  void dispose() {
-    _caption.dispose();
-    super.dispose();
+  void dispose() { _caption.dispose(); _preview?.dispose(); super.dispose(); }
+
+  void _error(String message) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: Colors.red.shade700));
+  }
+
+  Future<void> _setPreview(String path) async {
+    final old = _preview; _preview = null; await old?.dispose();
+    final controller = VideoPlayerController.file(File(path));
+    try {
+      await controller.initialize();
+      await controller.setLooping(true);
+      await controller.play();
+      if (!mounted) { await controller.dispose(); return; }
+      setState(() => _preview = controller);
+    } catch (e) { await controller.dispose(); _error('تعذر معاينة الفيديو: $e'); }
   }
 
   Future<void> _pickVideo() async {
     try {
-      final picked = await _picker.pickVideo(
-        source: ImageSource.gallery,
-        maxDuration: const Duration(minutes: 5),
-      );
+      final picked = await _picker.pickVideo(source: ImageSource.gallery, maxDuration: const Duration(minutes: 5));
       if (picked == null || !mounted) return;
       final file = File(picked.path);
-      final size = await file.length();
-      if (size > 100 * 1024 * 1024) {
-        _showError('حجم الفيديو أكبر من 100 ميغابايت.');
-        return;
-      }
-      final extension = picked.path.split('.').last.toLowerCase();
-      if (!['mp4', 'mov', 'webm'].contains(extension)) {
-        _showError('صيغة الفيديو غير مدعومة. استخدم MP4 أو MOV أو WEBM.');
-        return;
-      }
-      setState(() => _video = picked);
-    } catch (e) {
-      _showError('تعذر اختيار الفيديو: $e');
-    }
+      if (await file.length() > 100 * 1024 * 1024) { _error('حجم الفيديو أكبر من 100 ميغابايت.'); return; }
+      final ext = picked.path.split('.').last.toLowerCase();
+      if (!['mp4', 'mov', 'webm'].contains(ext)) { _error('الصيغة غير مدعومة. استخدم MP4 أو MOV أو WEBM.'); return; }
+      setState(() { _video = picked; _editedVideo = null; });
+      await _setPreview(picked.path);
+    } catch (e) { _error('تعذر اختيار الفيديو: $e'); }
   }
 
-  void _showError(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: Colors.red.shade700),
-    );
+  Future<void> _editVideo() async {
+    if (_video == null || _editing || _busy) return;
+    setState(() => _editing = true);
+    try {
+      final result = await FilmkitEditor.open(context, path: _uploadFile.path);
+      if (!mounted || result == null) return;
+      final output = result.export;
+      if (output == null || !await File(output.path).exists()) { _error('لم يتم تصدير الفيديو المعدّل.'); return; }
+      setState(() => _editedVideo = File(output.path));
+      await _setPreview(output.path);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم تطبيق التعديلات وتجهيز الفيديو للنشر 💜')));
+    } catch (e) { _error('تعذر فتح محرر الفيديو: $e'); }
+    finally { if (mounted) setState(() => _editing = false); }
   }
 
   Future<void> _upload() async {
-    final selected = _video;
     final user = Supabase.instance.client.auth.currentUser;
-    if (selected == null || user == null || _busy) return;
-
+    if (_video == null || user == null || _busy) return;
     setState(() => _busy = true);
     final storage = Supabase.instance.client.storage.from('vedoro-videos');
-    final extension = selected.path.split('.').last.toLowerCase();
-    final mimeType = switch (extension) {
-      'mov' => 'video/quicktime',
-      'webm' => 'video/webm',
-      _ => 'video/mp4',
-    };
-    final path = '${user.id}/${DateTime.now().microsecondsSinceEpoch}.$extension';
+    final ext = _uploadFile.path.split('.').last.toLowerCase();
+    final mime = ext == 'mov' ? 'video/quicktime' : 'video/mp4';
+    final path = '${user.id}/${DateTime.now().microsecondsSinceEpoch}.$ext';
     var uploaded = false;
-
     try {
-      await storage.upload(
-        path,
-        File(selected.path),
-        fileOptions: FileOptions(contentType: mimeType, upsert: false),
-      );
+      await storage.upload(path, _uploadFile,
+        fileOptions: FileOptions(contentType: mime, upsert: false));
       uploaded = true;
-
       await Supabase.instance.client.from('posts').insert({
-        'author_id': user.id,
-        'post_type': 'video',
-        'caption': _caption.text.trim(),
-        'media_path': path,
-        'visibility': 'public',
-        'moderation_status': 'approved',
+        'author_id': user.id, 'post_type': 'video', 'caption': _caption.text.trim(),
+        'media_path': path, 'visibility': 'public', 'moderation_status': 'approved',
         if (widget.audioSourcePostId != null) 'audio_source_post_id': widget.audioSourcePostId,
       });
-
       if (!mounted) return;
-      Navigator.pop(context);
-      widget.onUploaded();
+      Navigator.pop(context); widget.onUploaded();
     } catch (e) {
-      if (uploaded) {
-        try { await storage.remove([path]); } catch (_) {}
-      }
-      _showError('فشل رفع الفيديو: $e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+      if (uploaded) { try { await storage.remove([path]); } catch (_) {} }
+      _error('فشل رفع الفيديو: $e');
+    } finally { if (mounted) setState(() => _busy = false); }
   }
+
+  Widget _chip(IconData icon, String label, VoidCallback? action) => OutlinedButton.icon(
+    onPressed: action, icon: Icon(icon, size: 18), label: Text(label),
+    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10)));
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(20, 12, 20, MediaQuery.of(context).viewInsets.bottom + 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Icon(Icons.video_call_rounded, size: 46, color: accent),
-            const SizedBox(height: 10),
-            const Text('انشر فيديوك على VEDORO',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-            if (widget.audioLabel != null) ...[
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(color: accent.withValues(alpha: .12), borderRadius: BorderRadius.circular(12)),
-                child: Row(children: [const Icon(Icons.music_note_rounded, color: accent), const SizedBox(width: 8), Expanded(child: Text('الصوت المختار: ${widget.audioLabel}', maxLines: 1, overflow: TextOverflow.ellipsis))]),
-              ),
-              const SizedBox(height: 12),
-            ],
-            const SizedBox(height: 18),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _pickVideo,
-              icon: const Icon(Icons.video_library_outlined),
-              label: Text(_video == null ? 'اختيار فيديو من الهاتف' : 'تم اختيار: ${_video!.name}'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _caption,
-              maxLength: 500,
-              maxLines: 3,
-              decoration: InputDecoration(
-                hintText: 'اكتب وصف الفيديو...',
-                filled: true,
-                fillColor: Colors.white10,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text('سيُنشر الفيديو مباشرة بعد رفعه. أبلغ عن أي محتوى مخالف حتى تتم مراجعته.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white54, fontSize: 12)),
-            const SizedBox(height: 14),
-            FilledButton(
-              onPressed: _video == null || _busy ? null : _upload,
-              style: FilledButton.styleFrom(backgroundColor: accent, padding: const EdgeInsets.symmetric(vertical: 15)),
-              child: _busy
-                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                : const Text('رفع الفيديو'),
-            ),
-          ],
+    final theme = Theme.of(context);
+    final uid = Supabase.instance.client.auth.currentUser?.id;
+    final profile = uid == null ? Future<Map<String,dynamic>?>.value(null)
+      : Supabase.instance.client.from('profiles').select('username,display_name').eq('id', uid).maybeSingle();
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * .92,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('منشور جديد', style: TextStyle(fontWeight: FontWeight.bold)),
+          centerTitle: true,
+          leading: IconButton(icon: const Icon(Icons.close_rounded),
+            onPressed: _busy ? null : () => Navigator.pop(context)),
+          actions: [TextButton(
+            onPressed: _video == null || _busy || _editing ? null : _upload,
+            child: _busy ? const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)) : const Text('نشر'))],
         ),
+        body: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
+          FutureBuilder<Map<String,dynamic>?>(future: profile, builder: (context,snapshot) {
+            final p = snapshot.data ?? {};
+            return Row(children: [
+              const CircleAvatar(radius:25, backgroundColor: Color(0x339B6DFF),
+                child: Icon(Icons.person_rounded,color:accent)),
+              const SizedBox(width:12),
+              Expanded(child: Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text((p['display_name'] ?? p['username'] ?? 'حسابك').toString(),
+                  style: const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+                const SizedBox(height:4),
+                Text('عام • يمكن للجميع مشاهدة الفيديو',style:TextStyle(color:theme.hintColor,fontSize:12)),
+              ])),
+            ]);
+          }),
+          const SizedBox(height:14),
+          TextField(controller:_caption,maxLength:500,minLines:2,maxLines:5,
+            decoration:const InputDecoration(hintText:'بم تفكر؟ اكتب وصف الفيديو أو أضف #هاشتاغ...',border:InputBorder.none)),
+          if (widget.audioLabel != null) Container(
+            margin: const EdgeInsets.only(bottom:12), padding:const EdgeInsets.all(12),
+            decoration:BoxDecoration(color:accent.withValues(alpha:.12),borderRadius:BorderRadius.circular(14)),
+            child:Row(children:[const Icon(Icons.music_note,color:accent),const SizedBox(width:8),
+              Expanded(child:Text('الصوت المختار: ${widget.audioLabel}',maxLines:1,overflow:TextOverflow.ellipsis))])),
+          if (_video == null)
+            InkWell(onTap:_busy?null:_pickVideo,borderRadius:BorderRadius.circular(18),
+              child:Container(height:230,decoration:BoxDecoration(
+                color:theme.colorScheme.surfaceContainerHighest.withValues(alpha:.45),
+                borderRadius:BorderRadius.circular(18),border:Border.all(color:theme.dividerColor)),
+                child:const Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+                  Icon(Icons.video_library_outlined,size:52,color:accent),SizedBox(height:12),
+                  Text('إضافة فيديو من الهاتف',style:TextStyle(fontSize:17,fontWeight:FontWeight.w600)),
+                  SizedBox(height:6),Text('MP4 أو MOV • حتى 5 دقائق و100 ميغابايت',style:TextStyle(color:Colors.grey,fontSize:12)),
+                ])))
+          else ...[
+            ClipRRect(borderRadius:BorderRadius.circular(18),child:Container(height:330,color:Colors.black,
+              child:_preview?.value.isInitialized == true
+                ? Center(child:AspectRatio(aspectRatio:_preview!.value.aspectRatio,child:VideoPlayer(_preview!)))
+                : const Center(child:CircularProgressIndicator()))),
+            const SizedBox(height:8),
+            Row(children:[
+              Expanded(child:Text(_editedVideo == null ? _video!.name : 'فيديو معدّل • ${_video!.name}',
+                maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:theme.hintColor,fontSize:12))),
+              TextButton(onPressed:_busy||_editing?null:_pickVideo,child:const Text('تغيير الفيديو')),
+            ]),
+            Wrap(spacing:8,runSpacing:6,children:[
+              _chip(Icons.auto_awesome,'فلاتر وتأثيرات',_busy||_editing?null:_editVideo),
+              _chip(Icons.content_cut,'قص وتعديل',_busy||_editing?null:_editVideo),
+              _chip(Icons.crop,'الأبعاد والغلاف',_busy||_editing?null:_editVideo),
+              if (_editedVideo != null) _chip(Icons.undo,'إلغاء التعديلات',_busy?null:() async {
+                setState(()=>_editedVideo=null); await _setPreview(_video!.path);
+              }),
+            ]),
+            if (_editing) const Padding(padding:EdgeInsets.all(12),child:Row(
+              mainAxisAlignment:MainAxisAlignment.center,children:[
+                SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)),
+                SizedBox(width:8),Text('جارٍ فتح محرر الفيديو...'),
+              ])),
+          ],
+          const SizedBox(height:14), const Divider(),
+          Wrap(spacing:8,runSpacing:6,children:[
+            _chip(Icons.video_library_outlined,'فيديو',_busy?null:_pickVideo),
+            _chip(Icons.person_add_alt_1,'الإشارة للأشخاص',()=>_error('ميزة الإشارة قيد التطوير.')),
+            _chip(Icons.location_on_outlined,'الموقع',()=>_error('إضافة الموقع قيد التطوير.')),
+            _chip(Icons.music_note,'الأصوات',widget.audioSourcePostId == null
+              ? ()=>_error('مكتبة الأصوات قيد التجهيز، ويمكن استخدام الصوت المرتبط بالفيديو عند اختياره من صفحة الصوت.')
+              : null),
+          ]),
+          const SizedBox(height:18),
+          FilledButton.icon(onPressed:_video==null||_busy||_editing?null:_upload,
+            icon:const Icon(Icons.publish_rounded),label:Text(_busy?'جارٍ الرفع...':'نشر الفيديو'),
+            style:FilledButton.styleFrom(backgroundColor:accent,foregroundColor:Colors.white,
+              minimumSize:const Size.fromHeight(52),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15)))),
+          const SizedBox(height:8),
+          Text('تُطبّق الفلاتر والقص والتعديلات على ملف الفيديو المُصدّر قبل رفعه.',
+            textAlign:TextAlign.center,style:TextStyle(color:theme.hintColor,fontSize:12)),
+        ]),
       ),
     );
   }
