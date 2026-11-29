@@ -2984,6 +2984,8 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
                   ),
                 ),
               )),
+            Positioned(left: 8, right: 8, bottom: isOwner ? 58 : 116,
+              child: _StoryInteractionPanel(key: ValueKey('story-interaction-${story['id']}'), storyId: story['id'].toString(), isOwner: isOwner)),
             if (isOwner)
               Positioned(left: 12, right: 12, bottom: 18,
                 child: Center(child: Text('قصتك • اسحب/اضغط للانتقال', style: TextStyle(color: Colors.white70, fontSize: 11)))),
@@ -3019,6 +3021,152 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
       ),
     );
   }
+}
+
+
+class _StoryInteractionPanel extends StatefulWidget {
+  const _StoryInteractionPanel({required this.storyId, required this.isOwner});
+  final String storyId;
+  final bool isOwner;
+  @override
+  State<_StoryInteractionPanel> createState() => _StoryInteractionPanelState();
+}
+class _StoryInteractionPanelState extends State<_StoryInteractionPanel> {
+  late Future<Map<String, dynamic>?> _future;
+  bool _busy = false;
+  @override
+  void initState() { super.initState(); _future = _load(); }
+  Future<Map<String, dynamic>?> _load() async => await Supabase.instance.client
+    .from('story_interactions').select('id, interaction_type, prompt, options, correct_answer, decoration')
+    .eq('story_id', widget.storyId).maybeSingle();
+
+  Future<void> _create() async {
+    final prompt = TextEditingController(), choices = TextEditingController();
+    final decoration = TextEditingController(), answer = TextEditingController();
+    String type = 'poll';
+    final saved = await showDialog<bool>(context: context, builder: (ctx) =>
+      StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+        title: const Text('إضافة تفاعل للقصة'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<String>(value: type, decoration: const InputDecoration(labelText: 'نوع التفاعل'),
+            items: const [
+              DropdownMenuItem(value: 'poll', child: Text('استطلاع وتصويت')),
+              DropdownMenuItem(value: 'question', child: Text('صندوق سؤال وجواب')),
+              DropdownMenuItem(value: 'quiz', child: Text('اختبار ومسابقات')),
+              DropdownMenuItem(value: 'music', child: Text('مشاركة موسيقى')),
+              DropdownMenuItem(value: 'sticker', child: Text('ملصق')),
+            ], onChanged: (v) => refresh(() => type = v ?? 'poll')),
+          const SizedBox(height: 8),
+          TextField(controller: prompt, maxLength: 120, decoration: InputDecoration(
+            labelText: type == 'question' ? 'اكتب سؤال المتابعين' : type == 'quiz' ? 'سؤال المسابقة' : type == 'poll' ? 'سؤال التصويت' : type == 'music' ? 'اسم الأغنية أو رابطها' : 'نص الملصق')),
+          if (type == 'poll' || type == 'quiz')
+            TextField(controller: choices, maxLines: 2, decoration: const InputDecoration(labelText: 'الخيارات مفصولة بفاصلة', hintText: 'الخيار الأول، الخيار الثاني')),
+          if (type == 'quiz')
+            TextField(controller: answer, decoration: const InputDecoration(labelText: 'الإجابة الصحيحة (كما في الخيارات)')),
+          if (type == 'music' || type == 'sticker')
+            TextField(controller: decoration, decoration: InputDecoration(labelText: type == 'music' ? 'الفنان أو رابط الموسيقى' : 'رمز الملصق مثل 🎉')),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('نشر التفاعل')),
+        ],
+      )));
+    if (saved != true || !mounted) { prompt.dispose(); choices.dispose(); decoration.dispose(); answer.dispose(); return; }
+    final opts = choices.text.split(RegExp(r'[,،]')).map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
+    if (prompt.text.trim().isEmpty || ((type == 'poll' || type == 'quiz') && (opts.length < 2 || opts.length > 4)) ||
+        (type == 'quiz' && !opts.contains(answer.text.trim()))) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('أدخل سؤالاً وخيارين إلى أربعة، وحدد الإجابة الصحيحة للاختبار.')));
+      prompt.dispose(); choices.dispose(); decoration.dispose(); answer.dispose(); return;
+    }
+    setState(() => _busy = true);
+    try {
+      await Supabase.instance.client.from('story_interactions').upsert({
+        'story_id': widget.storyId, 'owner_id': Supabase.instance.client.auth.currentUser!.id,
+        'interaction_type': type, 'prompt': prompt.text.trim(), 'options': opts,
+        'correct_answer': type == 'quiz' ? answer.text.trim() : null,
+        'decoration': decoration.text.trim().isEmpty ? null : decoration.text.trim(),
+      }, onConflict: 'story_id');
+      if (mounted) setState(() => _future = _load());
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر إضافة التفاعل: $e')));
+    } finally {
+      prompt.dispose(); choices.dispose(); decoration.dispose(); answer.dispose();
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _answer(Map<String, dynamic> item, String value) async {
+    if (value.trim().isEmpty || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await Supabase.instance.client.from('story_interaction_responses').upsert({
+        'interaction_id': item['id'], 'user_id': Supabase.instance.client.auth.currentUser!.id, 'answer': value.trim(),
+      }, onConflict: 'interaction_id,user_id');
+      if (mounted) setState(() => _future = _load());
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر إرسال إجابتك: $e')));
+    } finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>?>(
+    future: _future,
+    builder: (context, snap) {
+      if (snap.connectionState == ConnectionState.waiting) return const SizedBox.shrink();
+      final item = snap.data;
+      if (item == null) return widget.isOwner
+        ? Center(child: TextButton.icon(onPressed: _busy ? null : _create,
+            icon: const Icon(Icons.add_circle_outline), label: const Text('إضافة استطلاع أو سؤال أو ملصق')))
+        : const SizedBox.shrink();
+      final type = item['interaction_type'].toString();
+      final options = (item['options'] as List? ?? []).map((x) => x.toString()).toList();
+      return FutureBuilder<Map<String, dynamic>?>(
+        future: Supabase.instance.client.from('story_interaction_responses').select('answer')
+          .eq('interaction_id', item['id']).eq('user_id', Supabase.instance.client.auth.currentUser!.id).maybeSingle(),
+        builder: (context, responseSnap) {
+          final mine = responseSnap.data?['answer']?.toString();
+          final decorative = type == 'music' || type == 'sticker';
+          return Container(
+            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(color: Colors.black.withValues(alpha: .78), borderRadius: BorderRadius.circular(15), border: Border.all(color: accent.withValues(alpha: .5))),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(item['prompt'].toString(), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold)),
+              if (decorative) Text(type == 'music' ? '🎵 ${item['decoration'] ?? item['prompt']}' : '${item['decoration'] ?? '✨'} ${item['prompt']}', style: const TextStyle(fontSize: 18)),
+              if (type == 'question')
+                _QuestionResponseField(enabled: !widget.isOwner && mine == null, existing: mine,
+                  onSend: (v) => _answer(item, v)),
+              if (type == 'poll' || type == 'quiz')
+                Wrap(spacing: 6, runSpacing: 2, alignment: WrapAlignment.center, children: options.map((option) =>
+                  OutlinedButton(onPressed: widget.isOwner || mine != null || _busy ? null : () => _answer(item, option),
+                    style: OutlinedButton.styleFrom(foregroundColor: mine == option ? accent : Colors.white),
+                    child: Text(option))).toList()),
+              if (type == 'quiz' && mine != null)
+                Text(mine == item['correct_answer'] ? 'إجابة صحيحة 🎉' : 'إجابة غير صحيحة، بالتوفيق بالمرة القادمة', style: const TextStyle(color: accent)),
+              if (widget.isOwner) TextButton.icon(onPressed: _create, icon: const Icon(Icons.edit, size: 15), label: const Text('تعديل التفاعل')),
+            ]),
+          );
+        },
+      );
+    },
+  );
+}
+class _QuestionResponseField extends StatefulWidget {
+  const _QuestionResponseField({required this.enabled, required this.existing, required this.onSend});
+  final bool enabled; final String? existing; final ValueChanged<String> onSend;
+  @override State<_QuestionResponseField> createState() => _QuestionResponseFieldState();
+}
+class _QuestionResponseFieldState extends State<_QuestionResponseField> {
+  final controller = TextEditingController();
+  @override void dispose() { controller.dispose(); super.dispose(); }
+  @override Widget build(BuildContext context) => widget.existing != null
+    ? Text('إجابتك: ${widget.existing}', style: const TextStyle(color: accent))
+    : Row(children: [
+        Expanded(child: TextField(controller: controller, enabled: widget.enabled, maxLength: 180,
+          decoration: const InputDecoration(hintText: 'اكتب إجابتك...', counterText: '', isDense: true),
+          onSubmitted: (v) { widget.onSend(v); controller.clear(); })),
+        IconButton(onPressed: !widget.enabled ? null : () { widget.onSend(controller.text); controller.clear(); },
+          icon: const Icon(Icons.send, color: accent)),
+      ]);
 }
 
 class ExplorePage extends StatefulWidget {
