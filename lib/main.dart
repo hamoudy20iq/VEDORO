@@ -5211,9 +5211,107 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
           if (private && data['following'] != true)
             const Center(child: Text('هذا الحساب خاص. تابع الحساب لرؤية منشوراته.', style: TextStyle(color: Colors.white60)))
           else
-            const Center(child: Text('تم فتح الملف الشخصي وتسجيل الزيارة إذا كان سجل الزيارات مفعّلاً.', style: TextStyle(color: Colors.white54))),
+            _PublicProfileVideos(userId: widget.userId, username: '@${p['username'] ?? 'user'}'),
         ]);
       },
+    ),
+  );
+}
+
+class _PublicProfileVideos extends StatefulWidget {
+  const _PublicProfileVideos({required this.userId, required this.username});
+  final String userId;
+  final String username;
+  @override
+  State<_PublicProfileVideos> createState() => _PublicProfileVideosState();
+}
+
+class _PublicProfileVideosState extends State<_PublicProfileVideos> {
+  late Future<List<DemoVideo>> _videos;
+  @override
+  void initState() { super.initState(); _videos = _load(); }
+
+  Future<List<DemoVideo>> _load() async {
+    final client = Supabase.instance.client;
+    final rows = await client.from('posts')
+      .select('id, author_id, caption, media_path, thumbnail_path, audio_source_post_id')
+      .eq('author_id', widget.userId)
+      .eq('moderation_status', 'approved')
+      .eq('visibility', 'public')
+      .order('created_at', ascending: false).limit(60);
+    final result = <DemoVideo>[];
+    for (final row in rows) {
+      final path = row['media_path']?.toString() ?? '';
+      if (path.isEmpty) continue;
+      try {
+        final url = await client.storage.from('vedoro-videos').createSignedUrl(path, 3600);
+        String? thumbnail;
+        final thumbPath = row['thumbnail_path']?.toString() ?? '';
+        if (thumbPath.isNotEmpty) {
+          try { thumbnail = await client.storage.from('vedoro-thumbnails').createSignedUrl(thumbPath, 3600); } catch (_) {}
+        }
+        result.add(DemoVideo(
+          url: url, user: widget.username, caption: (row['caption'] ?? '').toString(),
+          music: 'الصوت الأصلي - ${widget.username}', likes: '',
+          postId: row['id'].toString(), authorId: widget.userId, thumbnailUrl: thumbnail,
+          audioSourcePostId: row['audio_source_post_id']?.toString(),
+        ));
+      } catch (_) {}
+    }
+    return result;
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<DemoVideo>>(
+    future: _videos,
+    builder: (context, snap) {
+      if (snap.connectionState == ConnectionState.waiting) return const Padding(
+        padding: EdgeInsets.all(28), child: Center(child: CircularProgressIndicator(color: accent)));
+      if (snap.hasError) return Center(child: Text('تعذر تحميل الفيديوهات: ${snap.error}'));
+      final videos = snap.data ?? [];
+      if (videos.isEmpty) return const Center(child: Padding(
+        padding: EdgeInsets.all(24), child: Text('ماكو فيديوهات منشورة بعد', style: TextStyle(color: Colors.white60))));
+      return GridView.builder(
+        shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(top: 18), itemCount: videos.length,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3, crossAxisSpacing: 3, mainAxisSpacing: 3, childAspectRatio: .68),
+        itemBuilder: (context, index) => GestureDetector(
+          onTap: () => Navigator.push(context, MaterialPageRoute(
+            builder: (_) => _PublicProfileVideoViewer(videos: videos, initialIndex: index))),
+          child: Stack(fit: StackFit.expand, children: [
+            if (videos[index].thumbnailUrl != null)
+              Image.network(videos[index].thumbnailUrl!, fit: BoxFit.cover)
+            else
+              Container(color: Colors.white10, child: const Icon(Icons.play_circle_outline, size: 38, color: Colors.white70)),
+            const Positioned(right: 7, top: 7, child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 23)),
+          ]),
+        ),
+      );
+    },
+  );
+}
+
+class _PublicProfileVideoViewer extends StatefulWidget {
+  const _PublicProfileVideoViewer({required this.videos, required this.initialIndex});
+  final List<DemoVideo> videos;
+  final int initialIndex;
+  @override
+  State<_PublicProfileVideoViewer> createState() => _PublicProfileVideoViewerState();
+}
+class _PublicProfileVideoViewerState extends State<_PublicProfileVideoViewer> {
+  late int _current = widget.initialIndex;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.black,
+    body: PageView.builder(
+      scrollDirection: Axis.vertical, controller: PageController(initialPage: widget.initialIndex),
+      itemCount: widget.videos.length,
+      onPageChanged: (i) => setState(() => _current = i),
+      itemBuilder: (context, i) => VideoFeedItem(
+        key: ValueKey(widget.videos[i].postId ?? widget.videos[i].url),
+        video: widget.videos[i], active: i == _current, onVideoUploaded: () {},
+      ),
     ),
   );
 }
