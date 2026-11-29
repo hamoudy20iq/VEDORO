@@ -3924,7 +3924,7 @@ class _MessagesPageState extends State<MessagesPage> {
             if (value == 'chat') _newChat();
             if (value == 'group') _newGroup();
           },
-          icon: const Icon(Icons.edit_square_rounded, color: accent),
+          icon: const Icon(Icons.edit_square, color: accent),
           itemBuilder: (context) => const [
             PopupMenuItem(value: 'chat', child: Row(children: [
               Icon(Icons.person_add_alt_1_rounded, size: 20), SizedBox(width: 10), Text('محادثة جديدة'),
