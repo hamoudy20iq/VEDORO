@@ -1268,6 +1268,19 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     }
   }
 
+  Future<void> _repostVideo() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    final postId = widget.video.postId;
+    if (user == null || postId == null) { _showActionError('تعذر إعادة نشر هذا الفيديو حالياً.'); return; }
+    try {
+      await Supabase.instance.client.from('post_reposts').insert({'user_id': user.id, 'post_id': postId});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تمت إعادة نشر الفيديو في ملفك الشخصي 💜')));
+    } catch (e) {
+      final message = e.toString().toLowerCase().contains('duplicate') ? 'سبق وأعدت نشر هذا الفيديو.' : 'تعذرت إعادة النشر: $e';
+      _showActionError(message);
+    }
+  }
+
   Future<void> _copyVideoLink() async {
     await Clipboard.setData(ClipboardData(text: widget.video.url));
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -1484,7 +1497,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
                     icon: Icons.repeat_rounded, label: 'إعادة نشر',
                     onTap: () {
                       Navigator.pop(sheetContext);
-                      _showActionError('ميزة إعادة النشر قيد التجهيز.');
+                      _repostVideo();
                     },
                   )),
                   SizedBox(width: 88, child: _ShareOption(
@@ -5399,9 +5412,9 @@ class _ProfilePageState extends State<ProfilePage> {
                         const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white70),
                         const Spacer(),
                         IconButton(
-                          tooltip: 'إنشاء منشور',
-                          onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('استخدم زر النشر أسفل الشاشة لإضافة منشور جديد'))),
-                          icon: const Icon(Icons.add_box_outlined, size: 27),
+                          tooltip: 'زيارات الملف الشخصي',
+                          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileViewsPage())),
+                          icon: const Icon(Icons.visibility_outlined, size: 24),
                         ),
                       ],
                     ),
@@ -5474,30 +5487,6 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-                    child: FutureBuilder<List<Map<String, dynamic>>>(
-                      future: Supabase.instance.client.from('profile_views').select('id')
-                        .eq('profile_id', user!.id).order('viewed_at', ascending: false).limit(100),
-                      builder: (context, viewSnap) {
-                        final count = viewSnap.data?.length ?? 0;
-                        return Card(
-                          color: Theme.of(context).colorScheme.surface,
-                          child: ListTile(
-                            dense: true,
-                            visualDensity: const VisualDensity(horizontal: 0, vertical: -3),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
-                            minLeadingWidth: 28,
-                            leading: const Icon(Icons.visibility_outlined, color: accent, size: 20),
-                            title: const Text('زيارات الملف الشخصي', style: TextStyle(fontSize: 13)),
-                            subtitle: Text(viewSnap.hasError ? 'تعذر تحميل الزيارات' : 'آخر الزيارات • $count', style: const TextStyle(fontSize: 11)),
-                            trailing: const Icon(Icons.chevron_left_rounded, size: 18),
-                            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileViewsPage())),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  Padding(
                     padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -5519,24 +5508,7 @@ class _ProfilePageState extends State<ProfilePage> {
                               Text('حساب خاص', style: TextStyle(color: accent, fontSize: 11)),
                             ]),
                           ),
-                        if (p['is_verified'] != true && p['verification_status'] != 'pending')
-                          FutureBuilder<Map<String, int>>(
-                            future: _stats,
-                            builder: (context, statsSnapshot) {
-                              if ((statsSnapshot.data?['followers'] ?? 0) < 100000) {
-                                return const Padding(
-                                  padding: EdgeInsets.only(top: 5),
-                                  child: Text('التوثيق متاح عند الوصول إلى 100,000 متابع',
-                                    style: TextStyle(color: Colors.white38, fontSize: 10)),
-                                );
-                              }
-                              return TextButton.icon(
-                                onPressed: _requestVerification,
-                                icon: const Icon(Icons.verified_outlined, size: 16),
-                                label: const Text('طلب توثيق الحساب'),
-                              );
-                            },
-                          ),
+
                         if (p['verification_status'] == 'pending')
                           const Text('طلب التوثيق قيد مراجعة الإدارة',
                             style: TextStyle(color: accent, fontSize: 11)),
@@ -5581,124 +5553,6 @@ class _ProfilePageState extends State<ProfilePage> {
                       ],
                     ),
                   ),
-                  FutureBuilder<Map<String, int>>(
-                    future: _stats,
-                    builder: (context, statsSnapshot) {
-                      final followers = statsSnapshot.data?['followers'] ?? 0;
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-                        child: InkWell(
-                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreatorAnalyticsPage())),
-                          borderRadius: BorderRadius.circular(14),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
-                              gradient: LinearGradient(colors: [
-                                accent.withValues(alpha: .30),
-                                const Color(0xFF241A3B),
-                              ]),
-                              border: Border.all(color: accent.withValues(alpha: .35)),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.insights_rounded, color: accent, size: 25),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const Text('لوحة المعلومات الخاصة بك',
-                                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                      Text('لديك $followers متابع — اعرض إحصائيات حسابك',
-                                        style: const TextStyle(color: Colors.white60, fontSize: 11)),
-                                    ],
-                                  ),
-                                ),
-                                const Icon(Icons.chevron_left_rounded, color: accent),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  FutureBuilder<List<Map<String, dynamic>>>(
-                    future: _highlights,
-                    builder: (context, highlightsSnapshot) {
-                      final highlights = highlightsSnapshot.data ?? [];
-                      return SizedBox(
-                        height: 105,
-                        child: ListView(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          children: [
-                            GestureDetector(
-                              onTap: _editing ? null : _createStoryHighlight,
-                              child: SizedBox(
-                                width: 78,
-                                child: Column(children: [
-                                  Container(
-                                    width: 66,
-                                    height: 66,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: accent.withValues(alpha: .12),
-                                      border: Border.all(color: Colors.white30, width: 1.5),
-                                    ),
-                                    child: const Icon(Icons.add_rounded, color: accent, size: 31),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  const Text('جديد', style: TextStyle(fontSize: 10)),
-                                ]),
-                              ),
-                            ),
-                            ...highlights.map((highlight) {
-                              final items = (highlight['story_highlight_items'] as List?) ?? [];
-                              final firstStory = items.isEmpty ? null : items.first['stories'];
-                              final coverPath = firstStory is Map ? firstStory['media_path']?.toString() : null;
-                              return GestureDetector(
-                                onTap: () => _openStoryHighlight(highlight),
-                                onLongPress: () => showModalBottomSheet(
-                                  context: context,
-                                  builder: (ctx) => SafeArea(child: ListTile(
-                                    leading: const Icon(Icons.delete_outline, color: Colors.redAccent),
-                                    title: const Text('حذف المجموعة المميزة'),
-                                    onTap: () { Navigator.pop(ctx); _deleteStoryHighlight(highlight['id'].toString()); },
-                                  )),
-                                ),
-                                child: SizedBox(
-                                  width: 78,
-                                  child: Column(children: [
-                                    Container(
-                                      width: 66, height: 66,
-                                      padding: const EdgeInsets.all(2),
-                                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: accent, width: 2)),
-                                      child: ClipOval(
-                                        child: coverPath == null
-                                          ? Container(color: accent.withValues(alpha: .15),
-                                              child: const Icon(Icons.auto_awesome_rounded, color: accent))
-                                          : FutureBuilder<String>(
-                                              future: Supabase.instance.client.storage.from('vedoro-stories').createSignedUrl(coverPath, 3600),
-                                              builder: (context, imageSnapshot) => imageSnapshot.hasData
-                                                ? Image.network(imageSnapshot.data!, fit: BoxFit.cover)
-                                                : Container(color: accent.withValues(alpha: .15),
-                                                    child: const Icon(Icons.auto_awesome_rounded, color: accent)),
-                                            ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(highlight['title'].toString(), maxLines: 1,
-                                      overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10)),
-                                  ]),
-                                ),
-                              );
-                            }),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
                   FutureBuilder<bool>(
                     future: Supabase.instance.client.from('app_admins').select('user_id')
                       .eq('user_id', user?.id ?? '').maybeSingle().then((row) => row != null),
@@ -5729,13 +5583,13 @@ class _ProfilePageState extends State<ProfilePage> {
                     unselectedLabelColor: Colors.white54,
                     tabs: [
                       Tab(icon: Icon(Icons.grid_on_rounded), text: 'المنشورات'),
-                      Tab(icon: Icon(Icons.bookmarks_outlined), text: 'المحفوظات'),
+                      Tab(icon: Icon(Icons.repeat_rounded), text: 'إعادة النشر'),
                     ],
                   ),
                   Expanded(
                     child: TabBarView(children: [
-                      _ProfilePostList(savedOnly: false),
-                      _ProfilePostList(savedOnly: true),
+                      _ProfilePostList(repostsOnly: false),
+                      _ProfilePostList(repostsOnly: true),
                     ]),
                   ),
                 ],
@@ -5868,6 +5722,11 @@ class _AccountCenterPageState extends State<AccountCenterPage> {
               },
             ),
           ),
+          _group([
+            _centerTile(icon: Icons.insights_rounded, title: 'إحصائيات صانع المحتوى',
+              subtitle: 'قسم مستقل لمشاهداتك وأداء منشوراتك',
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreatorAnalyticsPage()))),
+          ]),
           _group([
             _centerTile(icon: Icons.shield_outlined, title: 'كلمة السر والأمان',
               subtitle: 'تغيير كلمة المرور ومراجعة جلسة الدخول',
@@ -6975,16 +6834,16 @@ class _NotificationsPageState extends State<NotificationsPage> {
 }
 
 class _ProfilePostList extends StatelessWidget {
-  const _ProfilePostList({required this.savedOnly});
-  final bool savedOnly;
+  const _ProfilePostList({required this.repostsOnly});
+  final bool repostsOnly;
 
   Future<List<Map<String, dynamic>>> _load() async {
     final client = Supabase.instance.client;
     final uid = client.auth.currentUser!.id;
-    if (savedOnly) {
-      final saved = await client.from('saved_posts').select('post_id, posts(id, caption, media_path, author_id)')
+    if (repostsOnly) {
+      final reposts = await client.from('post_reposts').select('created_at, posts(id, caption, media_path, author_id)')
         .eq('user_id', uid).order('created_at', ascending: false);
-      return saved.map((x) => Map<String, dynamic>.from(x['posts'] as Map)).toList();
+      return reposts.where((x) => x['posts'] != null).map((x) => Map<String, dynamic>.from(x['posts'] as Map)).toList();
     }
     final rows = await client.from('posts').select('id, caption, media_path, author_id')
       .eq('author_id', uid).order('created_at', ascending: false);
@@ -6998,14 +6857,14 @@ class _ProfilePostList extends StatelessWidget {
       if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: accent));
       if (snap.hasError) return Center(child: Text('تعذر تحميل القائمة: ${snap.error}'));
       final rows = snap.data ?? [];
-      if (rows.isEmpty) return Center(child: Text(savedOnly ? 'ما عندك فيديوهات محفوظة بعد' : 'ما نشرت فيديوهات بعد', style: const TextStyle(color: Colors.white54)));
+      if (rows.isEmpty) return Center(child: Text(repostsOnly ? 'ما عندك إعادات نشر بعد' : 'ما نشرت فيديوهات بعد', style: const TextStyle(color: Colors.white54)));
       return ListView.separated(
         padding: const EdgeInsets.all(12), itemCount: rows.length,
         separatorBuilder: (_, __) => const Divider(color: Colors.white12),
         itemBuilder: (context, i) => ListTile(
           leading: const Icon(Icons.play_circle_outline, color: accent, size: 34),
           title: Text((rows[i]['caption'] ?? 'فيديو بدون وصف').toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
-          subtitle: Text(savedOnly ? 'ضمن المحفوظات' : 'منشورك'),
+          subtitle: Text(repostsOnly ? 'أعدت نشره' : 'منشورك'),
         ),
       );
     },
