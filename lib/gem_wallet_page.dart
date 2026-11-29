@@ -64,94 +64,320 @@ class _GemWalletPageState extends State<GemWalletPage> {
   };
 
   Future<void> _requestTopup() async {
-    final amountController = TextEditingController();
-    final gemsController = TextEditingController();
+    final customGemsController = TextEditingController();
     final referenceController = TextEditingController();
     String provider = 'mastercard';
+    int? selectedGems = 5;
+    bool customSelected = false;
     bool submitting = false;
-    final result = await showDialog<bool>(
+
+    const packages = <Map<String, int>>[
+      {'gems': 5, 'price': 110},
+      {'gems': 10, 'price': 220},
+      {'gems': 20, 'price': 440},
+      {'gems': 30, 'price': 660},
+      {'gems': 40, 'price': 870},
+      {'gems': 60, 'price': 1310},
+      {'gems': 139, 'price': 3100},
+      {'gems': 210, 'price': 4600},
+    ];
+
+    final result = await showModalBottomSheet<bool>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, refreshDialog) => AlertDialog(
-          title: const Text('طلب شحن 💎'),
-          content: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              DropdownButtonFormField<String>(
-                value: provider,
-                decoration: const InputDecoration(labelText: 'طريقة الدفع'),
-                items: const [
-                  DropdownMenuItem(value: 'mastercard', child: Text('Mastercard')),
-                  DropdownMenuItem(value: 'qi_card', child: Text('Qi Card')),
-                  DropdownMenuItem(value: 'google_play', child: Text('Google Play')),
-                  DropdownMenuItem(value: 'zain_iraq', child: Text('رصيد زين العراق')),
-                  DropdownMenuItem(value: 'asiacell', child: Text('رصيد آسياسيل')),
-                  DropdownMenuItem(value: 'korek', child: Text('رصيد كورك')),
-                  DropdownMenuItem(value: 'other', child: Text('طريقة أخرى')),
-                ],
-                onChanged: (value) { if (value != null) refreshDialog(() => provider = value); },
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF09070E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, refreshSheet) {
+          final customCount = int.tryParse(customGemsController.text.trim()) ?? 0;
+          final gems = customSelected ? customCount : (selectedGems ?? 0);
+          final package = packages.where((p) => p['gems'] == selectedGems).firstOrNull;
+          final amount = customSelected ? customCount * 22 : (package?['price'] ?? 0);
+          final valid = gems > 0 && gems <= 10000000 && amount > 0;
+
+          Widget packageTile(Map<String, int> item) {
+            final active = !customSelected && selectedGems == item['gems'];
+            return SizedBox(
+              width: (MediaQuery.of(sheetContext).size.width - 68) / 3,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(15),
+                onTap: submitting ? null : () => refreshSheet(() {
+                  selectedGems = item['gems'];
+                  customSelected = false;
+                }),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 5),
+                  decoration: BoxDecoration(
+                    color: active ? const Color(0xFF32164D) : const Color(0xFF24212A),
+                    borderRadius: BorderRadius.circular(15),
+                    border: Border.all(
+                      color: active ? _gemAccent : Colors.white.withValues(alpha: .07),
+                      width: active ? 1.8 : 1,
+                    ),
+                    boxShadow: active ? [
+                      BoxShadow(color: _gemAccent.withValues(alpha: .18), blurRadius: 14),
+                    ] : [],
+                  ),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Text('${item['gems']}', style: const TextStyle(
+                        fontSize: 19, fontWeight: FontWeight.w900)),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.diamond_rounded, color: _gemAccent, size: 17),
+                    ]),
+                    const SizedBox(height: 5),
+                    Text('${item['price']} د.ع', style: TextStyle(
+                      fontSize: 11,
+                      color: active ? Colors.white : Colors.white60,
+                      fontWeight: active ? FontWeight.bold : FontWeight.normal,
+                    )),
+                  ]),
+                ),
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: amountController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'المبلغ المدفوع بالدينار العراقي'),
+            );
+          }
+
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                16, 12, 16, MediaQuery.of(sheetContext).viewInsets.bottom + 14,
               ),
-              TextField(
-                controller: gemsController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'عدد 💎 المطلوب'),
+              child: SizedBox(
+                height: MediaQuery.of(sheetContext).size.height * .88,
+                child: Column(children: [
+                  Container(width: 42, height: 4,
+                    decoration: BoxDecoration(color: Colors.white24,
+                      borderRadius: BorderRadius.circular(8))),
+                  const SizedBox(height: 15),
+                  Row(children: [
+                    const Icon(Icons.receipt_long_rounded, color: _gemAccent, size: 24),
+                    const SizedBox(width: 10),
+                    const Expanded(child: Text('الحصول على جواهر',
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900))),
+                    IconButton(
+                      onPressed: submitting ? null : () => Navigator.pop(sheetContext, false),
+                      icon: const Icon(Icons.close_rounded, color: Colors.white60),
+                    ),
+                  ]),
+                  const SizedBox(height: 12),
+                  _walletCard(
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 17),
+                    child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('رصيد الجواهر الحالي',
+                          style: TextStyle(color: Colors.white60, fontSize: 12)),
+                        SizedBox(height: 5),
+                        Text('رصيدك في VEDORO',
+                          style: TextStyle(color: Colors.white38, fontSize: 10)),
+                      ]),
+                      Row(children: [
+                        Text('$_balance', style: const TextStyle(
+                          fontSize: 32, fontWeight: FontWeight.w900)),
+                        const SizedBox(width: 6),
+                        const Icon(Icons.diamond_rounded, color: _gemAccent, size: 27),
+                      ]),
+                    ]),
+                  ),
+                  const SizedBox(height: 16),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        _walletCard(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                            const Text('إعادة الشحن',
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                            const SizedBox(height: 5),
+                            const Text('اختر باقة الجواهر المناسبة لك',
+                              style: TextStyle(color: Colors.white60, fontSize: 11)),
+                            const SizedBox(height: 14),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 9,
+                              children: [
+                                ...packages.map(packageTile),
+                                SizedBox(
+                                  width: (MediaQuery.of(sheetContext).size.width - 58) * 2 / 3 + 8,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(15),
+                                    onTap: submitting ? null : () => refreshSheet(() {
+                                      customSelected = true;
+                                      selectedGems = null;
+                                    }),
+                                    child: AnimatedContainer(
+                                      duration: const Duration(milliseconds: 160),
+                                      padding: const EdgeInsets.all(11),
+                                      decoration: BoxDecoration(
+                                        color: customSelected
+                                          ? const Color(0xFF32164D) : const Color(0xFF24212A),
+                                        borderRadius: BorderRadius.circular(15),
+                                        border: Border.all(
+                                          color: customSelected ? _gemAccent : Colors.white.withValues(alpha: .08),
+                                          width: customSelected ? 1.8 : 1,
+                                        ),
+                                      ),
+                                      child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                                        Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                                          const Icon(Icons.tune_rounded, color: _gemAccent, size: 18),
+                                          const SizedBox(width: 6),
+                                          const Text('تحديد العدد',
+                                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                        ]),
+                                        const SizedBox(height: 9),
+                                        TextField(
+                                          controller: customGemsController,
+                                          enabled: !submitting,
+                                          keyboardType: TextInputType.number,
+                                          textAlign: TextAlign.center,
+                                          onTap: () {
+                                            if (!customSelected) {
+                                              refreshSheet(() {
+                                                customSelected = true;
+                                                selectedGems = null;
+                                              });
+                                            }
+                                          },
+                                          onChanged: (_) => refreshSheet(() {}),
+                                          decoration: InputDecoration(
+                                            hintText: 'اكتب عدد الجواهر',
+                                            hintStyle: const TextStyle(fontSize: 11, color: Colors.white54),
+                                            prefixIcon: const Icon(Icons.diamond_outlined,
+                                              color: _gemAccent, size: 19),
+                                            filled: true,
+                                            fillColor: const Color(0xFF100C16),
+                                            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                                            enabledBorder: OutlineInputBorder(
+                                              borderRadius: BorderRadius.circular(12),
+                                              borderSide: BorderSide(color: _gemAccent.withValues(alpha: .55)),
+                                            ),
+                                            focusedBorder: OutlineInputBorder(
+                                              borderRadius: BorderRadius.circular(12),
+                                              borderSide: const BorderSide(color: _gemAccent, width: 1.6),
+                                            ),
+                                          ),
+                                        ),
+                                        if (customSelected && customCount > 0)
+                                          Padding(
+                                            padding: const EdgeInsets.only(top: 6),
+                                            child: Text('السعر التقديري: $amount د.ع',
+                                              style: const TextStyle(color: _gemAccent, fontSize: 10)),
+                                          ),
+                                      ]),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ]),
+                        ),
+                        const SizedBox(height: 14),
+                        _walletCard(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            const Text('طريقة الدفع',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                            const SizedBox(height: 7),
+                            DropdownButtonFormField<String>(
+                              value: provider,
+                              isExpanded: true,
+                              decoration: InputDecoration(
+                                filled: true, fillColor: const Color(0xFF100C16),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: const BorderSide(color: Colors.white12)),
+                              ),
+                              items: const [
+                                DropdownMenuItem(value: 'mastercard', child: Text('Mastercard')),
+                                DropdownMenuItem(value: 'qi_card', child: Text('Qi Card')),
+                                DropdownMenuItem(value: 'google_play', child: Text('Google Play')),
+                                DropdownMenuItem(value: 'zain_iraq', child: Text('رصيد زين العراق')),
+                                DropdownMenuItem(value: 'asiacell', child: Text('رصيد آسياسيل')),
+                                DropdownMenuItem(value: 'korek', child: Text('رصيد كورك')),
+                                DropdownMenuItem(value: 'other', child: Text('طريقة أخرى')),
+                              ],
+                              onChanged: submitting ? null : (value) {
+                                if (value != null) refreshSheet(() => provider = value);
+                              },
+                            ),
+                            const SizedBox(height: 9),
+                            TextField(
+                              controller: referenceController,
+                              enabled: !submitting,
+                              textAlign: TextAlign.right,
+                              decoration: InputDecoration(
+                                labelText: 'رقم الإيصال / مرجع الدفع (اختياري)',
+                                filled: true, fillColor: const Color(0xFF100C16),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                            ),
+                            const SizedBox(height: 9),
+                            const Text(
+                              'طلب الشحن يخضع للمراجعة اليدوية. لا تدخل رقم بطاقتك أو الرقم السري هنا.',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(color: Colors.white54, fontSize: 10),
+                            ),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 54,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _gemAccent,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+                      ),
+                      onPressed: submitting ? null : () async {
+                        if (!valid) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('اختر باقة أو أدخل عدداً صحيحاً من الجواهر')),
+                          );
+                          return;
+                        }
+                        refreshSheet(() => submitting = true);
+                        try {
+                          await Supabase.instance.client.rpc('create_gem_topup_request', params: {
+                            'p_provider': provider,
+                            'p_amount_minor': amount,
+                            'p_currency': 'IQD',
+                            'p_gems': gems,
+                            'p_provider_reference': referenceController.text.trim().isEmpty
+                              ? null : referenceController.text.trim(),
+                          });
+                          if (sheetContext.mounted) Navigator.pop(sheetContext, true);
+                        } catch (e) {
+                          refreshSheet(() => submitting = false);
+                          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('تعذر إرسال طلب الشحن: $e')),
+                          );
+                        }
+                      },
+                      icon: submitting
+                        ? const SizedBox(width: 18, height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Icon(Icons.diamond_rounded),
+                      label: Text(submitting ? 'جارٍ إرسال الطلب...' : 'متابعة الشحن',
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+                ]),
               ),
-              TextField(
-                controller: referenceController,
-                decoration: const InputDecoration(labelText: 'رقم الإيصال / مرجع الدفع (اختياري)'),
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'هذا طلب مراجعة يدوي. لن يُضاف الرصيد إلا بعد التحقق من الدفع. لا تكتب رقم البطاقة أو الرقم السري هنا.',
-                style: TextStyle(fontSize: 12, color: Colors.orangeAccent),
-              ),
-            ]),
-          ),
-          actions: [
-            TextButton(onPressed: submitting ? null : () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
-            FilledButton(
-              onPressed: submitting ? null : () async {
-                final amount = int.tryParse(amountController.text.trim());
-                final gems = int.tryParse(gemsController.text.trim());
-                if (amount == null || amount < 1 || gems == null || gems < 1 || gems > 10000000) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('أدخل مبلغاً وعدداً صحيحين')),
-                  );
-                  return;
-                }
-                refreshDialog(() => submitting = true);
-                try {
-                  await Supabase.instance.client.rpc('create_gem_topup_request', params: {
-                    'p_provider': provider,
-                    'p_amount_minor': amount,
-                    'p_currency': 'IQD',
-                    'p_gems': gems,
-                    'p_provider_reference': referenceController.text.trim().isEmpty
-                        ? null : referenceController.text.trim(),
-                  });
-                  if (dialogContext.mounted) Navigator.pop(dialogContext, true);
-                } catch (e) {
-                  refreshDialog(() => submitting = false);
-                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('تعذر إرسال الطلب: $e')),
-                  );
-                }
-              },
-              child: submitting
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('إرسال الطلب'),
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
-    amountController.dispose();
-    gemsController.dispose();
+
+    customGemsController.dispose();
     referenceController.dispose();
     if (result == true && mounted) {
       await _refresh();
