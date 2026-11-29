@@ -5161,6 +5161,10 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _isPrivate = false;
   bool _hideFollowers = false;
   bool _hideFollowing = false;
+  bool _hideLikes = false;
+  String _commentsPermission = 'everyone';
+  String _messagesPermission = 'everyone';
+  String _storyDefaultAudience = 'followers';
 
   @override
   void initState() {
@@ -5173,8 +5177,8 @@ class _SettingsPageState extends State<SettingsPage> {
       final uid = Supabase.instance.client.auth.currentUser?.id;
       if (uid == null) return;
       final row = await Supabase.instance.client.from('profiles')
-          .select('is_private, hide_followers, hide_following').eq('id', uid).maybeSingle();
-      if (mounted) setState(() { _isPrivate = row?['is_private'] == true; _hideFollowers = row?['hide_followers'] == true; _hideFollowing = row?['hide_following'] == true; });
+          .select('is_private, hide_followers, hide_following, hide_likes, comments_permission, messages_permission, story_default_audience').eq('id', uid).maybeSingle();
+      if (mounted) setState(() { _isPrivate = row?['is_private'] == true; _hideFollowers = row?['hide_followers'] == true; _hideFollowing = row?['hide_following'] == true; _hideLikes = row?['hide_likes'] == true; _commentsPermission = (row?['comments_permission'] ?? 'everyone').toString(); _messagesPermission = (row?['messages_permission'] ?? 'everyone').toString(); _storyDefaultAudience = (row?['story_default_audience'] ?? 'followers').toString(); });
     } catch (_) {
       if (mounted) _showMessage('تعذر تحميل إعداد الخصوصية');
     } finally {
@@ -5220,6 +5224,50 @@ class _SettingsPageState extends State<SettingsPage> {
       _showMessage('تم حفظ إعدادات إخفاء القوائم');
     } catch (e) { if (mounted) _showMessage('تعذر حفظ الإعداد: $e'); }
     finally { if (mounted) setState(() => _saving = false); }
+  }
+
+  Future<void> _setPrivacyOption(String column, String value) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      if (uid == null) throw Exception('انتهت جلسة الحساب');
+      await Supabase.instance.client.from('profiles').update({column: value}).eq('id', uid);
+      if (!mounted) return;
+      setState(() {
+        if (column == 'comments_permission') _commentsPermission = value;
+        if (column == 'messages_permission') _messagesPermission = value;
+        if (column == 'story_default_audience') _storyDefaultAudience = value;
+      });
+      _showMessage('تم حفظ إعداد الخصوصية');
+    } catch (e) { if (mounted) _showMessage('تعذر حفظ الإعداد: $e'); }
+    finally { if (mounted) setState(() => _saving = false); }
+  }
+
+  Future<void> _setHideLikes(bool value) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      if (uid == null) throw Exception('انتهت جلسة الحساب');
+      await Supabase.instance.client.from('profiles').update({'hide_likes': value}).eq('id', uid);
+      if (mounted) { setState(() => _hideLikes = value); _showMessage('تم حفظ إعداد الإعجابات'); }
+    } catch (e) { if (mounted) _showMessage('تعذر حفظ الإعداد: $e'); }
+    finally { if (mounted) setState(() => _saving = false); }
+  }
+
+  void _choosePrivacyOption(String title, String column, String current, List<MapEntry<String,String>> options) {
+    showModalBottomSheet<void>(
+      context: context, showDragHandle: true,
+      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(padding: const EdgeInsets.all(16), child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+        ...options.map((option) => RadioListTile<String>(
+          value: option.key, groupValue: current, title: Text(option.value),
+          onChanged: (value) { if (value != null) { Navigator.pop(ctx); _setPrivacyOption(column, value); } },
+        )),
+        const SizedBox(height: 8),
+      ])),
+    );
   }
 
   Future<void> _chooseTheme(ThemeMode mode) async {
@@ -5406,17 +5454,33 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: 'عرض الحسابات التي حظرتها وإلغاء الحظر',
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BlockedAccountsPage())),
           ),
-          _settingTile(
-            icon: Icons.comment_outlined, title: appText(context, 'comments_mentions'),
-            subtitle: 'إعدادات التحكم بالتعليقات والإشارات قيد الربط',
-            onTap: () => _openInfo('التعليقات والإشارات',
-              'هذا القسم ظاهر ضمن إعدادات VEDORO، وسيتم تفعيل التحكم بمن يستطيع التعليق أو الإشارة بعد ربط قواعده مع نظام المنشورات.'),
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+            secondary: const Icon(Icons.favorite_border_rounded, color: accent),
+            title: const Text('إخفاء إعجاباتك'),
+            subtitle: const Text('إخفاء نشاط الإعجاب الذي قمت به عن المستخدمين الآخرين'),
+            value: _hideLikes, onChanged: _loading || _saving ? null : _setHideLikes,
           ),
           _settingTile(
-            icon: Icons.mail_outline_rounded, title: appText(context, 'messages_from'),
-            subtitle: 'خيارات الرسائل قيد الربط',
-            onTap: () => _openInfo('الرسائل',
-              'سيتم إضافة خيارات استقبال الرسائل من الجميع أو من الحسابات التي تتابعها بعد ربطها بصلاحيات المحادثات.'),
+            icon: Icons.comment_outlined, title: 'من يستطيع التعليق على منشوراتك؟',
+            subtitle: {'everyone':'الجميع','followers':'المتابعون فقط','none':'لا أحد'}[_commentsPermission]!,
+            onTap: () => _choosePrivacyOption('صلاحية التعليقات', 'comments_permission', _commentsPermission, const [
+              MapEntry('everyone','الجميع'), MapEntry('followers','المتابعون فقط'), MapEntry('none','لا أحد'),
+            ]),
+          ),
+          _settingTile(
+            icon: Icons.mail_outline_rounded, title: 'من يستطيع مراسلتك؟',
+            subtitle: {'everyone':'الجميع','following':'الحسابات التي تتابعها فقط','none':'لا أحد'}[_messagesPermission]!,
+            onTap: () => _choosePrivacyOption('صلاحية الرسائل', 'messages_permission', _messagesPermission, const [
+              MapEntry('everyone','الجميع'), MapEntry('following','الحسابات التي تتابعها فقط'), MapEntry('none','لا أحد'),
+            ]),
+          ),
+          _settingTile(
+            icon: Icons.auto_awesome_motion_outlined, title: 'الجمهور الافتراضي للقصص',
+            subtitle: _storyDefaultAudience == 'close_friends' ? 'الأصدقاء المقرّبون' : 'المتابعون',
+            onTap: () => _choosePrivacyOption('الجمهور الافتراضي للقصص', 'story_default_audience', _storyDefaultAudience, const [
+              MapEntry('followers','المتابعون'), MapEntry('close_friends','الأصدقاء المقرّبون'),
+            ]),
           ),
           _settingTile(
             icon: Icons.notifications_none_rounded, title: 'الإشعارات',
