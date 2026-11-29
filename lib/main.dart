@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
+import 'package:gal/gal.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:record/record.dart';
 import 'package:just_audio/just_audio.dart';
@@ -227,10 +228,11 @@ class _MainScreenState extends State<MainScreen> {
       _showCreateNotice();
       return;
     }
-    setState(() {
-      tab = index;
-      if (index == 4) profileRefresh++;
-    });
+    if (index == 4) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfilePage()));
+      return;
+    }
+    setState(() => tab = index);
   }
 
   void _showCreateNotice() {
@@ -1142,6 +1144,45 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     }
   }
 
+  Future<void> _downloadVideo() async {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('جارٍ تنزيل الفيديو إلى معرض الهاتف...')),
+    );
+    final client = HttpClient();
+    File? tempFile;
+    try {
+      final uri = Uri.parse(widget.video.url);
+      final response = await client.getUrl(uri).then((request) => request.close());
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('تعذر تحميل الفيديو (HTTP ${response.statusCode})');
+      }
+      final rawExtension = uri.pathSegments.isEmpty ? 'mp4' : uri.pathSegments.last.split('.').last.toLowerCase();
+      final extension = ['mp4', 'mov', 'webm'].contains(rawExtension) ? rawExtension : 'mp4';
+      final fileName = 'vedoro_${DateTime.now().microsecondsSinceEpoch}.$extension';
+      tempFile = File('${Directory.systemTemp.path}/$fileName');
+      await response.pipe(tempFile.openWrite());
+      if (!await tempFile.exists() || await tempFile.length() == 0) {
+        throw const FileSystemException('ملف الفيديو فارغ');
+      }
+      await Gal.putVideo(tempFile.path, album: 'VEDORO');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم حفظ الفيديو في معرض الهاتف ضمن ألبوم VEDORO 💜')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تنزيل الفيديو: $e'), backgroundColor: Colors.red.shade700),
+        );
+      }
+    } finally {
+      client.close(force: true);
+      try { if (tempFile != null && await tempFile.exists()) await tempFile.delete(); } catch (_) {}
+    }
+  }
+
   Future<void> _showPlaybackSpeed() async {
     const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
     final selected = await showModalBottomSheet<double>(
@@ -1424,7 +1465,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
                     icon: Icons.download_rounded, label: 'تنزيل الفيديو',
                     onTap: () {
                       Navigator.pop(sheetContext);
-                      _showActionError('ميزة تنزيل الفيديو قيد التجهيز.');
+                      _downloadVideo();
                     },
                   )),
                   SizedBox(width: 88, child: _ShareOption(
