@@ -5062,10 +5062,6 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
     await showModalBottomSheet<void>(context: context, showDragHandle: true,
       builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
         const ListTile(title: Text('خيارات الحساب')),
-        ListTile(leading: const Icon(Icons.share_outlined), title: const Text('مشاركة الحساب'), onTap: () async {
-          Navigator.pop(ctx);
-          await SharePlus.instance.share(ShareParams(text: displayName + ' (@' + username + ') على VEDORO\n' + accountText));
-        }),
         ListTile(leading: const Icon(Icons.link), title: const Text('نسخ معرّف الحساب'), onTap: () async {
           await Clipboard.setData(ClipboardData(text: accountText));
           if (ctx.mounted) Navigator.pop(ctx);
@@ -5204,7 +5200,6 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
               icon: const Icon(Icons.forum_rounded, size: 20), label: const Text('رسالة'),
             )),
             const SizedBox(width: 8),
-            IconButton.filledTonal(tooltip: 'مشاركة وخيارات الحساب', onPressed: () => _profileActions(p), icon: const Icon(Icons.share_outlined)),
           ]),
           const SizedBox(height: 12),
           const SizedBox(height: 20),
@@ -5978,25 +5973,6 @@ class _ProfilePageState extends State<ProfilePage> {
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                             ),
                             child: const Text('تعديل الملف الشخصي'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () async {
-                              try {
-                                await SharePlus.instance.share(ShareParams(text: '$displayName (@$username) على VEDORO'));
-                              } catch (e) {
-                                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذرت مشاركة الملف: $e')));
-                              }
-                            },
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.white,
-                              side: const BorderSide(color: Colors.white24),
-                              backgroundColor: Colors.white.withValues(alpha: .07),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                            child: const Text('مشاركة الملف الشخصي'),
                           ),
                         ),
                       ],
