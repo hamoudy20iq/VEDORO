@@ -3854,7 +3854,7 @@ class _MessagesPageState extends State<MessagesPage> {
       ]);
       if (!mounted) return;
       Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(
-        conversationId: conversationId, title: '@${chosen['username']}',
+        conversationId: conversationId!, title: '@${chosen['username']}',
       ))).then((_) { if (mounted) setState(() => _chats = _loadChats()); });
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر بدء المحادثة: $e')));
