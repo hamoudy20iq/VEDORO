@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:record/record.dart';
 import 'package:just_audio/just_audio.dart';
+import 'call_page.dart';
 import 'auth_gate.dart';
 import 'app_localizations.dart';
 import 'gem_wallet_page.dart';
@@ -3779,11 +3780,14 @@ class _ChatPageState extends State<ChatPage> {
   Timer? _typingDebounce;
   Timer? _typingExpiry;
   RealtimeChannel? _channel;
+  RealtimeChannel? _incomingCallChannel;
+  bool _incomingPromptOpen = false;
   static const _reactionEmojis = ['❤️', '😂', '😮', '😢', '🔥', '👏'];
   @override
   void initState() {
     super.initState();
     _messages = _load();
+    _watchIncomingCalls();
     _loadOtherPresence();
     _presenceRefresh = Timer.periodic(const Duration(minutes: 1), (_) => _loadOtherPresence());
     _channel = Supabase.instance.client.channel('chat-' + widget.conversationId)
@@ -3811,6 +3815,7 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void dispose() {
     _presenceRefresh?.cancel();
+    _incomingCallChannel?.unsubscribe();
     _typingDebounce?.cancel();
     _typingExpiry?.cancel();
     _publishTyping(false);
@@ -3819,6 +3824,90 @@ class _ChatPageState extends State<ChatPage> {
     if (_channel != null) Supabase.instance.client.removeChannel(_channel!);
     super.dispose();
   }
+  void _watchIncomingCalls() {
+    _incomingCallChannel = Supabase.instance.client
+      .channel('incoming-calls-${widget.conversationId}-${Supabase.instance.client.auth.currentUser!.id}')
+      ..onPostgresChanges(
+        event: PostgresChangeEvent.insert,
+        schema: 'public',
+        table: 'call_sessions',
+        callback: (_) => _checkIncomingCall(),
+      )
+      ..subscribe();
+    _checkIncomingCall();
+  }
+
+  Future<void> _checkIncomingCall() async {
+    if (!mounted || _incomingPromptOpen) return;
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser?.id;
+    if (uid == null) return;
+    try {
+      final rows = await client.from('call_participants')
+        .select('call_id,status,call_sessions!inner(id,conversation_id,created_by,call_type,status)')
+        .eq('user_id', uid).inFilter('status', ['invited','ringing'])
+        .eq('call_sessions.conversation_id', widget.conversationId)
+        .eq('call_sessions.status', 'ringing').limit(1);
+      if (rows.isEmpty || !mounted) return;
+      final row = Map<String,dynamic>.from(rows.first);
+      final session = Map<String,dynamic>.from(row['call_sessions'] as Map);
+      if (session['created_by'] == uid) return;
+      _incomingPromptOpen = true;
+      final accepted = await showDialog<bool>(
+        context: context, barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: const Text('مكالمة واردة'),
+          content: Text(session['call_type'] == 'audio' ? 'لديك مكالمة صوتية واردة' : 'لديك مكالمة فيديو واردة'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('رفض')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('قبول')),
+          ],
+        ),
+      );
+      _incomingPromptOpen = false;
+      if (!mounted) return;
+      if (accepted == true) {
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => VedoroCallPage(
+          callId: session['id'].toString(), conversationId: widget.conversationId,
+          callType: session['call_type'].toString(), isCaller: false, title: widget.title,
+        )));
+      } else {
+        await client.from('call_participants').update({'status':'declined'})
+          .eq('call_id', session['id']).eq('user_id', uid);
+      }
+    } catch (_) { _incomingPromptOpen = false; }
+  }
+
+  Future<void> _startOutgoingCall(String type) async {
+    final client = Supabase.instance.client;
+    try {
+      final members = await client.from('conversation_members')
+        .select('user_id').eq('conversation_id', widget.conversationId);
+      final ids = members.map((r) => r['user_id'].toString()).toSet().toList();
+      if (ids.length < 2) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لا يوجد مشاركون للاتصال')));
+        return;
+      }
+      final uid = client.auth.currentUser!.id;
+      final call = await client.from('call_sessions').insert({
+        'conversation_id': widget.conversationId, 'created_by': uid,
+        'call_type': type, 'status': 'ringing',
+      }).select('id').single();
+      final callId = call['id'].toString();
+      await client.from('call_participants').insert(ids.map((id) => {
+        'call_id': callId, 'user_id': id,
+        'status': id == uid ? 'joined' : 'ringing',
+      }).toList());
+      if (!mounted) return;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => VedoroCallPage(
+        callId: callId, conversationId: widget.conversationId,
+        callType: type, isCaller: true, title: widget.title,
+      )));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر بدء المكالمة: $e')));
+    }
+  }
+
   Future<void> _loadOtherPresence() async {
     final client = Supabase.instance.client;
     final uid = client.auth.currentUser?.id;
@@ -4237,6 +4326,8 @@ class _ChatPageState extends State<ChatPage> {
           ],
         ),
         actions: [
+          IconButton(tooltip: 'مكالمة صوتية', onPressed: () => _startOutgoingCall('audio'), icon: const Icon(Icons.call, color: accent)),
+          IconButton(tooltip: 'مكالمة فيديو', onPressed: () => _startOutgoingCall('video'), icon: const Icon(Icons.videocam, color: accent)),
           IconButton(tooltip: 'تحديث المحادثة', onPressed: () => setState(() => _messages = _load()), icon: const Icon(Icons.refresh)),
           IconButton(tooltip: 'حظر الحساب', onPressed: _blockUser, icon: const Icon(Icons.block, color: Colors.redAccent)),
         ],
