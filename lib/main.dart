@@ -3133,7 +3133,8 @@ class _StoryInteractionPanelState extends State<_StoryInteractionPanel> {
         builder: (context, responseSnap) {
           final responses = responseSnap.data ?? [];
           final uid = Supabase.instance.client.auth.currentUser!.id;
-          final mine = responses.where((r) => r['user_id'] == uid).map((r) => r['answer'].toString()).firstOrNull;
+          final mineRows = responses.where((r) => r['user_id'] == uid).toList();
+          final mine = mineRows.isEmpty ? null : mineRows.first['answer'].toString();
           final decorative = type == 'music' || type == 'sticker';
           return Container(
             margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), padding: const EdgeInsets.all(9),
