@@ -1186,6 +1186,122 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     }
   }
 
+  Future<void> _shareVideoWithFriends() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) {
+      _showActionError('سجّل الدخول أولاً لمشاركة الفيديو.');
+      return;
+    }
+    try {
+      final following = await client.from('follows')
+        .select('followed_id').eq('follower_id', user.id);
+      final followers = await client.from('follows')
+        .select('follower_id').eq('followed_id', user.id);
+      final friendIds = <String>{
+        ...following.map((x) => x['followed_id'].toString()),
+        ...followers.map((x) => x['follower_id'].toString()),
+      }..remove(user.id);
+      if (friendIds.isEmpty) {
+        _showActionError('ما عندك متابعين أو أشخاص تتابعهم لمشاركة الفيديو وياهم بعد.');
+        return;
+      }
+      final profiles = await client.from('profiles')
+        .select('id, username, avatar_path').inFilter('id', friendIds.toList())
+        .order('username');
+      if (!mounted) return;
+      final selected = <String>{};
+      await showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        showDragHandle: true,
+        builder: (sheetContext) => StatefulBuilder(
+          builder: (sheetContext, refresh) => SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.of(sheetContext).viewInsets.bottom + 18),
+              child: SizedBox(
+                height: MediaQuery.of(sheetContext).size.height * .68,
+                child: Column(
+                  children: [
+                    const Text('إرسال الفيديو إلى الأصدقاء', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 6),
+                    const Text('اختَر شخصاً أو أكثر لمشاركة الفيديو معهم', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                    const SizedBox(height: 12),
+                    Expanded(child: ListView.builder(
+                      itemCount: profiles.length,
+                      itemBuilder: (ctx, index) {
+                        final profile = profiles[index];
+                        final id = profile['id'].toString();
+                        final name = '@${profile['username'] ?? 'user'}';
+                        final checked = selected.contains(id);
+                        return ListTile(
+                          leading: VedoroAvatar(path: profile['avatar_path']?.toString(), radius: 22),
+                          title: Text(name),
+                          trailing: Icon(checked ? Icons.check_circle : Icons.circle_outlined, color: checked ? accent : Colors.grey),
+                          onTap: () => refresh(() { if (checked) { selected.remove(id); } else { selected.add(id); } }),
+                        );
+                      },
+                    )),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: selected.isEmpty ? null : () async {
+                          Navigator.pop(sheetContext);
+                          try {
+                            for (final recipientId in selected) {
+                              final mine = await client.from('conversation_members')
+                                .select('conversation_id').eq('user_id', user.id);
+                              final myIds = mine.map((x) => x['conversation_id'].toString()).toList();
+                              String? conversationId;
+                              if (myIds.isNotEmpty) {
+                                final theirs = await client.from('conversation_members')
+                                  .select('conversation_id').eq('user_id', recipientId).inFilter('conversation_id', myIds);
+                                for (final item in theirs) {
+                                  final members = await client.from('conversation_members')
+                                    .select('user_id').eq('conversation_id', item['conversation_id']);
+                                  if (members.length == 2) { conversationId = item['conversation_id'].toString(); break; }
+                                }
+                              }
+                              if (conversationId == null) {
+                                final conversation = await client.from('conversations')
+                                  .insert({'created_by': user.id, 'is_group': false})
+                                  .select('id').single();
+                                conversationId = conversation['id'].toString();
+                                await client.from('conversation_members').insert([
+                                  {'conversation_id': conversationId, 'user_id': user.id},
+                                  {'conversation_id': conversationId, 'user_id': recipientId},
+                                ]);
+                              }
+                              await client.from('messages').insert({
+                                'conversation_id': conversationId,
+                                'sender_id': user.id,
+                                'body': '🎬 فيديو تمت مشاركته معك من VEDORO\n${widget.video.caption}\n${widget.video.url}',
+                              });
+                            }
+                            if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('تم إرسال الفيديو إلى ${selected.length} من الأصدقاء 💜')),
+                            );
+                          } catch (e) {
+                            if (mounted) _showActionError('تعذر إرسال الفيديو: $e');
+                          }
+                        },
+                        icon: const Icon(Icons.send_rounded),
+                        label: Text('إرسال (${selected.length})'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) _showActionError('تعذر تحميل قائمة الأصدقاء: $e');
+    }
+  }
+
   void _showShareOptions() {
     showModalBottomSheet(
       context: context,
@@ -1200,6 +1316,15 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
             children: [
               const Text('خيارات الفيديو', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () { Navigator.pop(sheetContext); _shareVideoWithFriends(); },
+                  icon: const Icon(Icons.send_rounded),
+                  label: const Text('إرسال إلى الأصدقاء'),
+                ),
+              ),
+              const SizedBox(height: 12),
               Wrap(
                 alignment: WrapAlignment.spaceAround,
                 runAlignment: WrapAlignment.center,
