@@ -5999,12 +5999,6 @@ class _SettingsPageState extends State<SettingsPage> {
             value: _showLastSeen,
             onChanged: _loading || _saving ? null : (v)=>_setPresencePrivacy('show_last_seen',v),
           ),
-          _settingTile(
-            icon: Icons.notifications_none_rounded, title: 'الإشعارات',
-            subtitle: 'عرض تنبيهات النشاط والرسائل',
-            onTap: () => _openInfo('الإشعارات',
-              'تابع تنبيهات الإعجابات والتعليقات والمتابعات والرسائل من تبويب الإشعارات.'),
-          ),
           _sectionTitle('حول التطبيق'),
           _settingTile(
             icon: Icons.info_outline_rounded, title: appText(context, 'about'),
