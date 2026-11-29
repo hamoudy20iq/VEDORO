@@ -1,4 +1,6 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'main.dart' show MainScreen, appLocale;
@@ -35,6 +37,41 @@ class _AuthenticatedHomeState extends State<AuthenticatedHome> {
   void initState() {
     super.initState();
     _syncProfile();
+    _registerDevice();
+  }
+
+  Future<void> _registerDevice() async {
+    final user = _supabase.auth.currentUser;
+    if (user == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      var deviceId = prefs.getString('vedoro_installation_id');
+      if (deviceId == null || deviceId.length < 16) {
+        final random = Random.secure();
+        deviceId = List.generate(32, (_) => random.nextInt(16).toRadixString(16)).join();
+        await prefs.setString('vedoro_installation_id', deviceId);
+      }
+      final existing = await _supabase.from('user_devices')
+        .select('device_id').eq('user_id', user.id).eq('device_id', deviceId).maybeSingle();
+      if (existing != null) {
+        await _supabase.from('user_devices').update({'last_seen_at': DateTime.now().toUtc().toIso8601String()})
+          .eq('user_id', user.id).eq('device_id', deviceId);
+        return;
+      }
+      final known = await _supabase.from('user_devices').select('device_id').eq('user_id', user.id).limit(1);
+      await _supabase.from('user_devices').insert({
+        'user_id': user.id, 'device_id': deviceId, 'device_label': 'Android • VEDORO',
+      });
+      if (known.isNotEmpty) {
+        await _supabase.from('notifications').insert({
+          'recipient_id': user.id, 'type': 'security',
+          'message': 'تم تسجيل الدخول إلى حسابك من جهاز جديد. إذا لم تكن أنت، راجع أمان حسابك.',
+          'is_read': false,
+        });
+      }
+    } catch (_) {
+      // Device registration must never prevent the user from opening the app.
+    }
   }
 
   Future<void> _syncProfile() async {
