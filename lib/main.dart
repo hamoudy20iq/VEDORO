@@ -5110,7 +5110,7 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
       }
       if (!mounted) return;
       await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatPage(
-        conversationId: conversationId,
+        conversationId: conversationId!,
         title: '@' + (profile['username'] ?? 'user').toString(),
       )));
     } catch (e) {
