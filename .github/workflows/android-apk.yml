@@ -43,11 +43,19 @@ jobs:
         run: |
           test -n "$FLUTTER_ROOT"
           printf 'flutter.sdk=%s\n' "$FLUTTER_ROOT" > local.properties
-          cat local.properties
 
-      - name: Generate missing Gradle wrapper
-        working-directory: android
-        run: gradle wrapper --gradle-version 9.5.0
+      - name: Generate Gradle wrapper outside Android project
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/gradle-wrapper-bootstrap"
+          cd "$RUNNER_TEMP/gradle-wrapper-bootstrap"
+          gradle wrapper --gradle-version 9.5.0
+          cp gradlew "$GITHUB_WORKSPACE/android/gradlew"
+          cp gradlew.bat "$GITHUB_WORKSPACE/android/gradlew.bat"
+          mkdir -p "$GITHUB_WORKSPACE/android/gradle/wrapper"
+          cp gradle/wrapper/gradle-wrapper.jar "$GITHUB_WORKSPACE/android/gradle/wrapper/"
+          cp gradle/wrapper/gradle-wrapper.properties "$GITHUB_WORKSPACE/android/gradle/wrapper/"
+          chmod +x "$GITHUB_WORKSPACE/android/gradlew"
 
       - name: Show tool versions
         run: |
