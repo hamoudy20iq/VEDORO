@@ -6536,7 +6536,7 @@ class _ProfilePageState extends State<ProfilePage> {
                               onReviewTopups: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminGemTopupsPage())),
                             ))),
                             icon: const Icon(Icons.admin_panel_settings_outlined, size: 17),
-                            label: const Text('مراجعة المنشورات'),
+                            label: const Text('لوحة الإدارة'),
                           ),
                         )
                       : const SizedBox.shrink(),
