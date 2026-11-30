@@ -982,10 +982,10 @@ class _BoshnawPageState extends State<BoshnawPage> {
       ),
       Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Row(children: [
         Expanded(child: FilledButton.icon(onPressed: _busy ? null : () => _capture(CameraDevice.front),
-          icon: const Icon(Icons.camera_front_rounded), label: const Text(appTranslateText(appLocale.value.languageCode, 'الكاميرا الأمامية')))),
+          icon: const Icon(Icons.camera_front_rounded), label: Text(appTranslateText(appLocale.value.languageCode, 'الكاميرا الأمامية')))),
         const SizedBox(width: 10),
         Expanded(child: FilledButton.tonalIcon(onPressed: _busy ? null : () => _capture(CameraDevice.rear),
-          icon: const Icon(Icons.camera_rear_rounded), label: const Text(appTranslateText(appLocale.value.languageCode, 'الكاميرا الخلفية')))),
+          icon: const Icon(Icons.camera_rear_rounded), label: Text(appTranslateText(appLocale.value.languageCode, 'الكاميرا الخلفية')))),
       ])),
       if (_busy) const LinearProgressIndicator(color: accent),
       const SizedBox(height: 10),
@@ -2218,7 +2218,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
                 Row(children: [
                   const Icon(Icons.downloading_rounded, color: accent, size: 18),
                   const SizedBox(width: 7),
-                  const Expanded(child: Text(appTranslateText(appLocale.value.languageCode, 'جارٍ تنزيل الفيديو'), style: TextStyle(color: Colors.white, fontSize: 12))),
+                  Expanded(child: Text(appTranslateText(appLocale.value.languageCode, 'جارٍ تنزيل الفيديو'), style: TextStyle(color: Colors.white, fontSize: 12))),
                   Text('${(downloadProgress * 100).round()}%', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
                 ]),
                 const SizedBox(height: 7),
@@ -2749,8 +2749,8 @@ class _StoryTrayState extends State<StoryTray> {
       context: context, showDragHandle: true,
       builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
         const Padding(padding: EdgeInsets.all(14), child: Text('التقط صورة فورية', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-        ListTile(leading: const Icon(Icons.camera_front_rounded, color: accent), title: const Text(appTranslateText(appLocale.value.languageCode, 'الكاميرا الأمامية')), onTap: () => Navigator.pop(ctx, CameraDevice.front)),
-        ListTile(leading: const Icon(Icons.camera_rear_rounded, color: accent), title: const Text(appTranslateText(appLocale.value.languageCode, 'الكاميرا الخلفية')), onTap: () => Navigator.pop(ctx, CameraDevice.rear)),
+        ListTile(leading: const Icon(Icons.camera_front_rounded, color: accent), title: Text(appTranslateText(appLocale.value.languageCode, 'الكاميرا الأمامية')), onTap: () => Navigator.pop(ctx, CameraDevice.front)),
+        ListTile(leading: const Icon(Icons.camera_rear_rounded, color: accent), title: Text(appTranslateText(appLocale.value.languageCode, 'الكاميرا الخلفية')), onTap: () => Navigator.pop(ctx, CameraDevice.rear)),
       ])),
     );
     if (camera != null && mounted) await _createBoshnaw(camera);
