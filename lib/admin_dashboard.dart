@@ -42,7 +42,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
       client.from('content_reports').select('id').eq('status', 'pending'),
       client.from('profile_reports').select('id').eq('status', 'pending'),
       client.from('posts').select('id').eq('moderation_status', 'pending'),
-      client.from('gem_topups').select('id').eq('status', 'pending'),
+      client.from('gem_topup_requests').select('id').eq('status', 'pending'),
     ]);
     return {
       'verification': values[0].length,
