@@ -959,7 +959,11 @@ class _BoshnawPageState extends State<BoshnawPage> {
       }
       if (!mounted) return;
       setState(() => _photos = _loadPhotos());
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نشر صورة BOS HNAW لمدة 24 ساعة 💜')));
+      if (widget.autoOpenCamera) {
+        if (mounted) Navigator.pop(context);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم نشر صورة BOS HNAW لمدة 24 ساعة 💜')));
+      }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر نشر الصورة: ' + e.toString())));
     } finally { if (mounted) setState(() => _busy = false); }
