@@ -3946,6 +3946,8 @@ class MessagesPage extends StatefulWidget {
 class _MessagesPageState extends State<MessagesPage> {
   late Future<List<Map<String, dynamic>>> _chats;
   RealtimeChannel? _membershipChannel;
+  Timer? _chatRefreshDebounce;
+  bool _chatRefreshInFlight = false;
   @override
   void initState() {
     super.initState();
@@ -3960,7 +3962,7 @@ class _MessagesPageState extends State<MessagesPage> {
           table: 'conversation_members',
           filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
           callback: (_) {
-            if (mounted) setState(() => _chats = _loadChats());
+            _scheduleChatRefresh();
           },
         )
         ..onPostgresChanges(
@@ -3968,14 +3970,24 @@ class _MessagesPageState extends State<MessagesPage> {
           schema: 'public',
           table: 'messages',
           callback: (_) {
-            if (mounted) setState(() => _chats = _loadChats());
+            _scheduleChatRefresh();
           },
         )
         ..subscribe();
     }
   }
+  void _scheduleChatRefresh() {
+    _chatRefreshDebounce?.cancel();
+    _chatRefreshDebounce = Timer(const Duration(milliseconds: 300), () async {
+      if (!mounted || _chatRefreshInFlight) return;
+      _chatRefreshInFlight = true;
+      try { final fresh = await _loadChats(); if (mounted) setState(() => _chats = Future.value(fresh)); }
+      finally { _chatRefreshInFlight = false; }
+    });
+  }
   @override
   void dispose() {
+    _chatRefreshDebounce?.cancel();
     if (_membershipChannel != null) {
       Supabase.instance.client.removeChannel(_membershipChannel!);
     }
@@ -4329,6 +4341,8 @@ class _ChatPageState extends State<ChatPage> {
   Timer? _typingExpiry;
   RealtimeChannel? _channel;
   RealtimeChannel? _incomingCallChannel;
+  Timer? _messageRefreshDebounce;
+  bool _messageRefreshInFlight = false;
   bool _incomingPromptOpen = false;
   static const _reactionEmojis = ['❤️', '😂', '😮', '😢', '🔥', '👏'];
   @override
@@ -4344,13 +4358,13 @@ class _ChatPageState extends State<ChatPage> {
         schema: 'public',
         table: 'messages',
         filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'conversation_id', value: widget.conversationId),
-        callback: (_) { if (mounted) setState(() => _messages = _load()); },
+        callback: (_) => _scheduleMessageRefresh(),
       )
       ..onPostgresChanges(
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: 'message_reactions',
-        callback: (_) { if (mounted) setState(() => _messages = _load()); },
+        callback: (_) => _scheduleMessageRefresh(),
       )
       ..onPostgresChanges(
         event: PostgresChangeEvent.all,
@@ -4363,6 +4377,7 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void dispose() {
     _presenceRefresh?.cancel();
+    _messageRefreshDebounce?.cancel();
     _incomingCallChannel?.unsubscribe();
     _typingDebounce?.cancel();
     _typingExpiry?.cancel();
@@ -4485,10 +4500,20 @@ class _ChatPageState extends State<ChatPage> {
     return 'آخر ظهور منذ ${diff.inDays} يوم';
   }
 
+  void _scheduleMessageRefresh() {
+    _messageRefreshDebounce?.cancel();
+    _messageRefreshDebounce = Timer(const Duration(milliseconds: 250), () async {
+      if (!mounted || _messageRefreshInFlight) return;
+      _messageRefreshInFlight = true;
+      try { final fresh = await _load(); if (mounted) setState(() => _messages = Future.value(fresh)); }
+      finally { _messageRefreshInFlight = false; }
+    });
+  }
   Future<List<Map<String, dynamic>>> _load() async {
     final client = Supabase.instance.client;
     final rows = await client.from('messages').select('id, sender_id, body, created_at, read_at, message_type, media_path, media_mime, reply_to_message_id')
-      .eq('conversation_id', widget.conversationId).order('created_at', ascending: false);
+      .eq('conversation_id', widget.conversationId)
+      .order('created_at', ascending: false).order('id', ascending: false).limit(100);
     final messages = List<Map<String, dynamic>>.from(rows);
     final unreadIds = messages.where((m) => m['sender_id'] != client.auth.currentUser!.id && m['read_at'] == null)
       .map((m) => m['id'].toString()).toList();
@@ -4514,16 +4539,13 @@ class _ChatPageState extends State<ChatPage> {
         if (replyId != null) message['reply_message'] = replyMap[replyId];
       }
     }
-    for (final message in messages) {
+    // Resolve media URLs concurrently rather than serially.
+    await Future.wait(messages.map((message) async {
       final path = message['media_path']?.toString();
-      if (path != null && path.isNotEmpty) {
-        try {
-          message['media_url'] = await client.storage.from('vedoro-chat-media').createSignedUrl(path, 3600);
-        } catch (_) {
-          message['media_url'] = null;
-        }
-      }
-    }
+      if (path == null || path.isEmpty) return;
+      try { message['media_url'] = await client.storage.from('vedoro-chat-media').createSignedUrl(path, 3600); }
+      catch (_) { message['media_url'] = null; }
+    }));
     if (messages.isNotEmpty) {
       final messageIds = messages.map((m) => m['id'].toString()).toList();
       final reactionRows = await client.from('message_reactions')
