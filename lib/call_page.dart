@@ -66,6 +66,8 @@ class _VedoroCallPageState extends State<VedoroCallPage> {
             : {'facingMode': 'user', 'width': 640, 'height': 480, 'frameRate': 24},
       });
       _localRenderer.srcObject = _localStream;
+      // Route call audio to the loudspeaker by default; users can switch it off.
+      await Helper.setSpeakerphoneOn(true);
       final rows = await _client.from('call_participants')
           .select('user_id,status').eq('call_id', widget.callId);
       _participantIds = rows.map((r) => r['user_id'].toString())
@@ -130,10 +132,32 @@ class _VedoroCallPageState extends State<VedoroCallPage> {
       });
     };
     pc.onTrack = (event) async {
-      if (event.streams.isEmpty) return;
-      final renderer = _remoteRenderers.putIfAbsent(remoteId, () => RTCVideoRenderer());
+      // Some peers send streamless Unified Plan tracks. Do not discard them:
+      // that can leave the call connected while both users hear silence.
+      final RTCVideoRenderer renderer = _remoteRenderers.putIfAbsent(
+        remoteId, () => RTCVideoRenderer(),
+      );
       if (renderer.textureId == null) await renderer.initialize();
-      renderer.srcObject = event.streams.first;
+
+      MediaStream remoteStream;
+      if (event.streams.isNotEmpty) {
+        remoteStream = event.streams.first;
+      } else {
+        remoteStream = renderer.srcObject ??
+            await createLocalMediaStream('vedoro-remote-$remoteId');
+        if (event.track.kind == 'audio' &&
+            !remoteStream.getAudioTracks().any((track) => track.id == event.track.id)) {
+          await remoteStream.addTrack(event.track);
+        } else if (event.track.kind == 'video' &&
+            !remoteStream.getVideoTracks().any((track) => track.id == event.track.id)) {
+          await remoteStream.addTrack(event.track);
+        }
+      }
+      renderer.srcObject = remoteStream;
+      if (event.track.kind == 'audio') {
+        event.track.enabled = true;
+        await Helper.setSpeakerphoneOn(_speaker);
+      }
       if (mounted) setState(() {});
     };
     pc.onConnectionState = (state) {
