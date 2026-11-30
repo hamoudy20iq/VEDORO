@@ -28,31 +28,6 @@ final supportedAppLanguages = <Locale, String>{
   const Locale('tr'): 'Türkçe',
   const Locale('fr'): 'Français',
   const Locale('es'): 'Español',
-  const Locale('de'): 'Deutsch',
-  const Locale('it'): 'Italiano',
-  const Locale('pt'): 'Português',
-  const Locale('ru'): 'Русский',
-  const Locale('zh'): '中文',
-  const Locale('ja'): '日本語',
-  const Locale('ko'): '한국어',
-  const Locale('hi'): 'हिन्दी',
-  const Locale('ur'): 'اردو',
-  const Locale('fa'): 'فارسی',
-  const Locale('id'): 'Bahasa Indonesia',
-  const Locale('ms'): 'Bahasa Melayu',
-  const Locale('bn'): 'বাংলা',
-  const Locale('pa'): 'ਪੰਜਾਬੀ',
-  const Locale('nl'): 'Nederlands',
-  const Locale('sv'): 'Svenska',
-  const Locale('no'): 'Norsk',
-  const Locale('da'): 'Dansk',
-  const Locale('fi'): 'Suomi',
-  const Locale('pl'): 'Polski',
-  const Locale('uk'): 'Українська',
-  const Locale('el'): 'Ελληνικά',
-  const Locale('he'): 'עברית',
-  const Locale('th'): 'ไทย',
-  const Locale('vi'): 'Tiếng Việt',
 };
 
 Future<void> main() async {
@@ -1007,10 +982,10 @@ class _BoshnawPageState extends State<BoshnawPage> {
       ),
       Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Row(children: [
         Expanded(child: FilledButton.icon(onPressed: _busy ? null : () => _capture(CameraDevice.front),
-          icon: const Icon(Icons.camera_front_rounded), label: const Text('الكاميرا الأمامية'))),
+          icon: const Icon(Icons.camera_front_rounded), label: const Text(appTranslateText(appLocale.value.languageCode, 'الكاميرا الأمامية')))),
         const SizedBox(width: 10),
         Expanded(child: FilledButton.tonalIcon(onPressed: _busy ? null : () => _capture(CameraDevice.rear),
-          icon: const Icon(Icons.camera_rear_rounded), label: const Text('الكاميرا الخلفية'))),
+          icon: const Icon(Icons.camera_rear_rounded), label: const Text(appTranslateText(appLocale.value.languageCode, 'الكاميرا الخلفية')))),
       ])),
       if (_busy) const LinearProgressIndicator(color: accent),
       const SizedBox(height: 10),
@@ -1160,7 +1135,7 @@ class _VedoroCameraCapturePageState extends State<VedoroCameraCapturePage> {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(20)),
               child: Text(active?.description.lensDirection == camera.CameraLensDirection.front
-                ? 'الكاميرا الأمامية' : 'الكاميرا الخلفية',
+                ? appTranslateText(appLocale.value.languageCode, 'الكاميرا الأمامية') : appTranslateText(appLocale.value.languageCode, 'الكاميرا الخلفية'),
                 style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
             ),
             _cameraControl(Icons.flip_camera_android_rounded, _switchCamera,
@@ -2243,7 +2218,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
                 Row(children: [
                   const Icon(Icons.downloading_rounded, color: accent, size: 18),
                   const SizedBox(width: 7),
-                  const Expanded(child: Text('جارٍ تنزيل الفيديو', style: TextStyle(color: Colors.white, fontSize: 12))),
+                  const Expanded(child: Text(appTranslateText(appLocale.value.languageCode, 'جارٍ تنزيل الفيديو'), style: TextStyle(color: Colors.white, fontSize: 12))),
                   Text('${(downloadProgress * 100).round()}%', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
                 ]),
                 const SizedBox(height: 7),
@@ -2774,8 +2749,8 @@ class _StoryTrayState extends State<StoryTray> {
       context: context, showDragHandle: true,
       builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
         const Padding(padding: EdgeInsets.all(14), child: Text('التقط صورة فورية', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-        ListTile(leading: const Icon(Icons.camera_front_rounded, color: accent), title: const Text('الكاميرا الأمامية'), onTap: () => Navigator.pop(ctx, CameraDevice.front)),
-        ListTile(leading: const Icon(Icons.camera_rear_rounded, color: accent), title: const Text('الكاميرا الخلفية'), onTap: () => Navigator.pop(ctx, CameraDevice.rear)),
+        ListTile(leading: const Icon(Icons.camera_front_rounded, color: accent), title: const Text(appTranslateText(appLocale.value.languageCode, 'الكاميرا الأمامية')), onTap: () => Navigator.pop(ctx, CameraDevice.front)),
+        ListTile(leading: const Icon(Icons.camera_rear_rounded, color: accent), title: const Text(appTranslateText(appLocale.value.languageCode, 'الكاميرا الخلفية')), onTap: () => Navigator.pop(ctx, CameraDevice.rear)),
       ])),
     );
     if (camera != null && mounted) await _createBoshnaw(camera);
@@ -2917,7 +2892,7 @@ class _StoryTrayState extends State<StoryTray> {
       builder: (sheet) => SafeArea(child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 8, 18, 22),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('إضافة جديدة', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+          Text(appTranslateText(appLocale.value.languageCode, 'إضافة جديدة'), style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
           const SizedBox(height: 16),
           Row(children: [
             Expanded(child: _createChoiceTile(sheet, 'note', Icons.edit_note_rounded, 'ملاحظة كتابة', 'شارك فكرة قصيرة', accent)),
@@ -4137,7 +4112,7 @@ class _MessagesPageState extends State<MessagesPage> {
     Padding(
       padding: const EdgeInsets.fromLTRB(18, 14, 14, 12),
       child: Row(children: [
-        const Expanded(child: Text('الرسائل', style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold))),
+        Expanded(child: Text(appTranslateText(appLocale.value.languageCode, 'الرسائل'), style: const TextStyle(fontSize: 27, fontWeight: FontWeight.bold))),
         IconButton.filledTonal(
           tooltip: 'BOS HNAW',
           onPressed: () => Navigator.push(context, MaterialPageRoute(
@@ -4189,7 +4164,7 @@ class _MessagesPageState extends State<MessagesPage> {
                   child: const Icon(Icons.chat_bubble_outline_rounded, size: 36, color: accent),
                 ),
                 const SizedBox(height: 16),
-                const Text('ابدأ محادثتك الأولى', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                Text(appTranslateText(appLocale.value.languageCode, 'ابدأ محادثتك الأولى'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 7),
                 const Text('تواصل مع أصدقائك برسالة خاصة أو أنشئ مجموعة', textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white54, height: 1.5)),
@@ -4197,7 +4172,7 @@ class _MessagesPageState extends State<MessagesPage> {
                 FilledButton.icon(
                   onPressed: _newChat,
                   icon: const Icon(Icons.edit_rounded, size: 18),
-                  label: const Text('محادثة جديدة'),
+                  label: Text(appTranslateText(appLocale.value.languageCode, 'محادثة جديدة')),
                   style: FilledButton.styleFrom(backgroundColor: accent),
                 ),
               ]),
