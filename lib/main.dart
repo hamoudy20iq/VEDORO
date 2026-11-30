@@ -331,10 +331,20 @@ class _CreateVideoSheetState extends State<CreateVideoSheet> {
   bool _savingDraft = false;
   String? _activeDraftId;
   String? _activeDraftPath;
+  String? _selectedAudioSourcePostId;
+  String? _selectedAudioLabel;
   File get _uploadFile => _editedVideo ?? File(_video!.path);
 
   @override
   void dispose() { _caption.dispose(); _preview?.dispose(); super.dispose(); }
+
+  Future<void> _openMusicLibrary() async {
+    final selected = await Navigator.push<Map<String, dynamic>>(
+      context, MaterialPageRoute(builder: (_) => const MusicLibraryPage()),
+    );
+    if (selected == null || !mounted) return;
+    setState(() { _selectedAudioSourcePostId = selected['id'].toString(); _selectedAudioLabel = selected['title'].toString(); });
+  }
 
   void _error(String message) {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -466,7 +476,8 @@ class _CreateVideoSheetState extends State<CreateVideoSheet> {
       await Supabase.instance.client.from('posts').insert({
         'author_id': user.id, 'post_type': 'video', 'caption': _caption.text.trim(),
         'media_path': path, 'visibility': 'public', 'moderation_status': 'approved',
-        if (widget.audioSourcePostId != null) 'audio_source_post_id': widget.audioSourcePostId,
+        if ((_selectedAudioSourcePostId ?? widget.audioSourcePostId) != null)
+          'audio_source_post_id': _selectedAudioSourcePostId ?? widget.audioSourcePostId,
       });
       if (_activeDraftId != null) {
         try { await Supabase.instance.client.from('post_drafts').delete().eq('id', _activeDraftId!).eq('user_id', user.id); } catch (_) {}
@@ -522,11 +533,11 @@ class _CreateVideoSheetState extends State<CreateVideoSheet> {
           const SizedBox(height:14),
           TextField(controller:_caption,maxLength:500,minLines:2,maxLines:5,
             decoration:const InputDecoration(hintText:'بم تفكر؟ اكتب وصف الفيديو أو أضف #هاشتاغ...',border:InputBorder.none)),
-          if (widget.audioLabel != null) Container(
+          if (_selectedAudioLabel != null || widget.audioLabel != null) Container(
             margin: const EdgeInsets.only(bottom:12), padding:const EdgeInsets.all(12),
             decoration:BoxDecoration(color:accent.withValues(alpha:.12),borderRadius:BorderRadius.circular(14)),
             child:Row(children:[const Icon(Icons.music_note,color:accent),const SizedBox(width:8),
-              Expanded(child:Text('الصوت المختار: ${widget.audioLabel}',maxLines:1,overflow:TextOverflow.ellipsis))])),
+              Expanded(child:Text('الصوت المختار: ${_selectedAudioLabel ?? widget.audioLabel}',maxLines:1,overflow:TextOverflow.ellipsis))])),
           if (_video == null)
             InkWell(onTap:_busy?null:_pickVideo,borderRadius:BorderRadius.circular(18),
               child:Container(height:230,decoration:BoxDecoration(
@@ -567,9 +578,7 @@ class _CreateVideoSheetState extends State<CreateVideoSheet> {
             _chip(Icons.video_library_outlined,'فيديو',_busy?null:_pickVideo),
             _chip(Icons.person_add_alt_1,'الإشارة للأشخاص',()=>_error('ميزة الإشارة قيد التطوير.')),
             _chip(Icons.location_on_outlined,'الموقع',()=>_error('إضافة الموقع قيد التطوير.')),
-            _chip(Icons.music_note,'الأصوات',widget.audioSourcePostId == null
-              ? ()=>_error('مكتبة الأصوات قيد التجهيز، ويمكن استخدام الصوت المرتبط بالفيديو عند اختياره من صفحة الصوت.')
-              : null),
+            _chip(Icons.library_music_rounded,'مكتبة الموسيقى',_busy?null:_openMusicLibrary),
           ]),
           const SizedBox(height:18),
           OutlinedButton.icon(onPressed:_busy||_editing||_savingDraft?null:_saveDraft,
@@ -687,6 +696,16 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     for (final id in postIds) {
       popularity[id] = (likeCounts[id] ?? 0) * 3 + (commentCounts[id] ?? 0) * 2;
     }
+    final likedAuthorIds = <String>{};
+    try {
+      final recentLikes = await client.from('post_likes').select('post_id')
+        .eq('user_id', user.id).order('created_at', ascending: false).limit(100);
+      final likedIds = recentLikes.map((x) => x['post_id'].toString()).toSet().toList();
+      if (likedIds.isNotEmpty) {
+        final likedRows = await client.from('posts').select('author_id').inFilter('id', likedIds);
+        likedAuthorIds.addAll(likedRows.map((x) => x['author_id'].toString()));
+      }
+    } catch (_) { /* Keep the base feed if personalization data is unavailable. */ }
     final now = DateTime.now().toUtc();
     visibleRows.sort((a, b) {
       double score(Map<String, dynamic> row) {
@@ -697,7 +716,8 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
         final freshness = (720 - ageHours) / 24;
         final followBoost = followedUsers.contains(author) ? 12.0 : 0.0;
         final ownBoost = author == user.id ? 2.0 : 0.0;
-        return (popularity[id] ?? 0).toDouble() + freshness + followBoost + ownBoost;
+        final interestBoost = likedAuthorIds.contains(author) ? 10.0 : 0.0;
+        return (popularity[id] ?? 0).toDouble() + freshness + followBoost + ownBoost + interestBoost;
       }
       return score(b).compareTo(score(a));
     });
@@ -5263,6 +5283,69 @@ class _AudioCoverPreviewState extends State<AudioCoverPreview> {
     }
     return const ColoredBox(color: Color(0xFF241A3B), child: Center(child: Icon(Icons.music_note_rounded, size: 42, color: accent)));
   }
+}
+
+
+class MusicLibraryPage extends StatefulWidget {
+  const MusicLibraryPage({super.key});
+  @override
+  State<MusicLibraryPage> createState() => _MusicLibraryPageState();
+}
+class _MusicLibraryPageState extends State<MusicLibraryPage> {
+  late Future<List<Map<String, dynamic>>> _sounds;
+  @override
+  void initState() { super.initState(); _sounds = _loadSounds(); }
+  Future<List<Map<String, dynamic>>> _loadSounds() async {
+    final client = Supabase.instance.client;
+    final rows = await client.from('posts').select('id, author_id, caption, thumbnail_path')
+      .eq('post_type', 'video').eq('visibility', 'public').eq('moderation_status', 'approved')
+      .order('created_at', ascending: false).limit(60);
+    if (rows.isEmpty) return [];
+    final ids = rows.map((r) => r['author_id'].toString()).toSet().toList();
+    final profiles = await client.from('profiles').select('id,username').inFilter('id', ids);
+    final names = {for (final p in profiles) p['id'].toString(): '@${p['username'] ?? 'user'}'};
+    final results = <Map<String, dynamic>>[];
+    for (final row in rows) {
+      String? cover;
+      final thumb = row['thumbnail_path']?.toString() ?? '';
+      if (thumb.isNotEmpty) { try { cover = await client.storage.from('vedoro-thumbnails').createSignedUrl(thumb, 3600); } catch (_) {} }
+      final author = row['author_id'].toString();
+      final caption = row['caption']?.toString().trim() ?? '';
+      results.add({'id': row['id'].toString(),
+        'title': caption.isEmpty ? 'الصوت الأصلي - ${names[author] ?? '@vedoro'}' : caption,
+        'owner': names[author] ?? '@vedoro', 'cover': cover});
+    }
+    return results;
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('مكتبة الموسيقى')),
+    body: FutureBuilder<List<Map<String, dynamic>>>(
+      future: _sounds,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator(color: accent));
+        if (snapshot.hasError) return Center(child: Text('تعذر تحميل الأصوات: ${snapshot.error}'));
+        final sounds = snapshot.data ?? [];
+        if (sounds.isEmpty) return const Center(child: Text('لا توجد أصوات متاحة حالياً'));
+        return ListView.separated(itemCount: sounds.length,
+          separatorBuilder: (_, __) => const Divider(height: 1, color: Colors.white12),
+          itemBuilder: (context, index) {
+            final sound = sounds[index];
+            return ListTile(
+              leading: ClipRRect(borderRadius: BorderRadius.circular(9), child: SizedBox(width: 52, height: 52,
+                child: sound['cover'] != null
+                  ? Image.network(sound['cover'].toString(), fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF241A3B), child: Icon(Icons.music_note, color: accent)))
+                  : const ColoredBox(color: Color(0xFF241A3B), child: Icon(Icons.music_note, color: accent)))),
+              title: Text(sound['title'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(sound['owner'].toString()),
+              trailing: const Icon(Icons.add_circle_outline_rounded, color: accent),
+              onTap: () => Navigator.pop(context, sound),
+            );
+          }),
+      },
+    ),
+  );
 }
 
 class AudioDetailsPage extends StatefulWidget {
