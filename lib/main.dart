@@ -6011,9 +6011,6 @@ class _ProfilePageState extends State<ProfilePage> {
     final username = TextEditingController(text: current['username']?.toString() ?? '');
     final displayName = TextEditingController(text: current['display_name']?.toString() ?? '');
     final bio = TextEditingController(text: current['bio']?.toString() ?? '');
-    final birth = TextEditingController(text: current['birth_date']?.toString() ?? '');
-    String? gender = current['gender']?.toString();
-    final country = (current['country_name'] ?? 'غير محدد').toString();
     final lastUsernameChange = DateTime.tryParse(current['last_username_change_at']?.toString() ?? '');
     final lastDisplayNameChange = DateTime.tryParse(current['last_display_name_change_at']?.toString() ?? '');
     final usernameAvailableAt = lastUsernameChange?.add(const Duration(days: 30));
@@ -6033,9 +6030,17 @@ class _ProfilePageState extends State<ProfilePage> {
         body: SafeArea(child: Form(key: formKey, child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            Center(child: CircleAvatar(radius: 34, backgroundColor: accent.withValues(alpha: .14),
-              child: const Icon(Icons.person_outline_rounded, color: accent, size: 34))),
-            const SizedBox(height: 22),
+            Center(child: Column(children: [
+              CircleAvatar(radius: 42, backgroundColor: accent.withValues(alpha: .14),
+                child: const Icon(Icons.person_outline_rounded, color: accent, size: 40)),
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: () => Navigator.pop(context, {'__change_avatar': true}),
+                icon: const Icon(Icons.camera_alt_outlined),
+                label: const Text('تغيير الصورة الشخصية'),
+              ),
+            ])),
+            const SizedBox(height: 18),
             TextFormField(controller: displayName, enabled: !displayNameLocked, maxLength: 40,
               decoration: InputDecoration(labelText: 'الاسم', helperText: cooldownText(displayNameAvailableAt, 7)),
               validator: (v) { final x=(v??'').trim(); if(x.length<2||x.length>40) return 'الاسم من حرفين إلى 40 حرفاً'; return null; }),
@@ -6043,28 +6048,6 @@ class _ProfilePageState extends State<ProfilePage> {
             TextFormField(controller: username, enabled: !usernameLocked, textDirection: TextDirection.ltr,
               decoration: InputDecoration(labelText: 'اسم المستخدم', helperText: cooldownText(usernameAvailableAt, 30)),
               validator: (v) { final x=(v??'').trim().toLowerCase(); if(x.length<3||x.length>20) return 'اسم المستخدم من 3 إلى 20 حرفاً'; if(!RegExp(r'^[a-z0-9_]+$').hasMatch(x)) return 'استخدم الإنجليزية والأرقام والشرطة السفلية فقط'; return null; }),
-            const SizedBox(height: 12),
-            TextFormField(controller: birth, readOnly: true,
-              decoration: const InputDecoration(labelText: 'تاريخ الميلاد', prefixIcon: Icon(Icons.calendar_month_rounded)),
-              onTap: () async {
-                final parsed = DateTime.tryParse(birth.text);
-                final picked = await showDatePicker(context: context,
-                  initialDate: parsed ?? DateTime(2000,1,1), firstDate: DateTime(1900),
-                  lastDate: DateTime.now(), helpText: 'اختر تاريخ ميلادك');
-                if (picked != null) birth.text = '${picked.year.toString().padLeft(4,'0')}-${picked.month.toString().padLeft(2,'0')}-${picked.day.toString().padLeft(2,'0')}';
-              }),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(value: gender,
-              decoration: const InputDecoration(labelText: 'الجنس', prefixIcon: Icon(Icons.person_outline)),
-              items: const [
-                DropdownMenuItem(value: 'male', child: Text('ذكر')),
-                DropdownMenuItem(value: 'female', child: Text('أنثى')),
-                DropdownMenuItem(value: 'prefer_not_to_say', child: Text('أفضل عدم الإفصاح')),
-              ], onChanged: (v) => gender = v),
-            const SizedBox(height: 12),
-            InputDecorator(decoration: const InputDecoration(labelText: 'البلد المسجل', prefixIcon: Icon(Icons.public_rounded),
-              helperText: 'يُحدَّد عبر التحقق من الموقع ولا يمكن تغييره يدوياً هنا'),
-              child: Align(alignment: Alignment.centerRight, child: Text(country))),
             const SizedBox(height: 12),
             TextFormField(controller: bio, maxLength: 160, maxLines: 3,
               decoration: const InputDecoration(labelText: 'نبذة عنك', alignLabelWithHint: true)),
@@ -6079,7 +6062,9 @@ class _ProfilePageState extends State<ProfilePage> {
           ],
         ))),
       )));
-    if (save != null) {
+    if (save?['__change_avatar'] == true) {
+      await _changeAvatar();
+    } else if (save != null) {
       setState(() => _editing = true);
       try {
         await Supabase.instance.client.from('profiles').update({
@@ -6103,7 +6088,7 @@ class _ProfilePageState extends State<ProfilePage> {
         }
       } finally { if (mounted) setState(() => _editing = false); }
     }
-    username.dispose(); displayName.dispose(); bio.dispose(); birth.dispose();
+    username.dispose(); displayName.dispose(); bio.dispose();
   }
   Future<Map<String, int>> _loadStats() async {
     final client = Supabase.instance.client;
@@ -6541,7 +6526,6 @@ class AccountInformationPage extends StatefulWidget {
 }
 
 class _AccountInformationPageState extends State<AccountInformationPage> {
-  final _country = TextEditingController();
   final _birth = TextEditingController();
   String? _gender;
   bool _saving = false;
@@ -6549,18 +6533,26 @@ class _AccountInformationPageState extends State<AccountInformationPage> {
   void initState() {
     super.initState();
     final meta = Supabase.instance.client.auth.currentUser?.userMetadata ?? {};
-    _country.text = (meta['country'] ?? '').toString();
     _birth.text = (meta['birth_date'] ?? '').toString();
     _gender = meta['gender']?.toString();
   }
   @override
-  void dispose() { _country.dispose(); _birth.dispose(); super.dispose(); }
+  void dispose() { _birth.dispose(); super.dispose(); }
   Future<void> _save() async {
     setState(() => _saving = true);
     try {
-      await Supabase.instance.client.auth.updateUser(UserAttributes(data: {
-        'country': _country.text.trim(), 'birth_date': _birth.text.trim(), 'gender': _gender,
+      final client = Supabase.instance.client;
+      final user = client.auth.currentUser;
+      await client.auth.updateUser(UserAttributes(data: {
+        'birth_date': _birth.text.trim(), 'gender': _gender,
       }));
+      if (user != null) {
+        await client.from('profiles').update({
+          'birth_date': _birth.text.trim(),
+          'gender': _gender,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        }).eq('id', user.id);
+      }
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ معلومات الحساب')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر الحفظ: $e')));
@@ -6574,8 +6566,6 @@ class _AccountInformationPageState extends State<AccountInformationPage> {
       body: ListView(padding: const EdgeInsets.all(18), children: [
         Card(child: ListTile(leading: const Icon(Icons.mail_outline, color: accent), title: const Text('البريد الإلكتروني'), subtitle: Text(email), trailing: const Icon(Icons.verified_user_outlined))),
         Card(child: ListTile(leading: const Icon(Icons.person_outline, color: accent), title: const Text('الملف الشخصي'), subtitle: const Text('اسم المستخدم والاسم الظاهر والصورة والنبذة'), trailing: const Icon(Icons.chevron_left), onTap: widget.onEditProfile)),
-        const SizedBox(height: 12),
-        TextField(controller: _country, decoration: const InputDecoration(labelText: 'البلد', prefixIcon: Icon(Icons.public))),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(value: _gender, decoration: const InputDecoration(labelText: 'الجنس', prefixIcon: Icon(Icons.person)),
           items: const [DropdownMenuItem(value: 'male', child: Text('ذكر')), DropdownMenuItem(value: 'female', child: Text('أنثى')), DropdownMenuItem(value: 'prefer_not_to_say', child: Text('أفضل عدم الإفصاح'))],
