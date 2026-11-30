@@ -14,6 +14,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:record/record.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'call_page.dart';
 import 'auth_gate.dart';
 import 'app_localizations.dart';
@@ -4829,6 +4831,64 @@ class _ChatPageState extends State<ChatPage> {
       if (mounted) setState(() => _sending = false);
     }
   }
+  Future<void> _pickAndSendFile() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null || _sending) return;
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.any,
+        allowMultiple: false,
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty || !mounted) return;
+      final selected = result.files.single;
+      final bytes = selected.bytes;
+      if (bytes == null || bytes.isEmpty) {
+        throw Exception('تعذر قراءة محتوى الملف من الجهاز');
+      }
+      if (bytes.length > 25 * 1024 * 1024) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('حجم الملف يجب ألا يتجاوز 25 ميغابايت')),
+        );
+        return;
+      }
+      final name = selected.name.replaceAll(RegExp(r'[/\\\\]'), '_');
+      final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+      const mimeTypes = <String, String>{
+        'pdf': 'application/pdf', 'txt': 'text/plain', 'csv': 'text/csv',
+        'doc': 'application/msword',
+        'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'xls': 'application/vnd.ms-excel',
+        'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'ppt': 'application/vnd.ms-powerpoint',
+        'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'zip': 'application/zip', 'rar': 'application/vnd.rar',
+        'mp3': 'audio/mpeg', 'm4a': 'audio/mp4',
+      };
+      final mime = mimeTypes[ext] ?? 'application/octet-stream';
+      setState(() => _sending = true);
+      final path = '${widget.conversationId}/${user.id}/${DateTime.now().microsecondsSinceEpoch}_${name}';
+      await Supabase.instance.client.storage.from('vedoro-chat-media').uploadBinary(
+        path, bytes, fileOptions: FileOptions(contentType: mime, upsert: false),
+      );
+      await Supabase.instance.client.from('messages').insert({
+        'conversation_id': widget.conversationId,
+        'sender_id': user.id,
+        'body': '📎 $name',
+        'message_type': 'file',
+        'media_path': path,
+        'media_mime': mime,
+      });
+      if (mounted) _scheduleMessageRefresh();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر إرسال الملف: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
   Future<void> _showMediaOptions() async {
     await showModalBottomSheet<void>(
       context: context, backgroundColor: Theme.of(context).colorScheme.surface,
@@ -4837,6 +4897,8 @@ class _ChatPageState extends State<ChatPage> {
           onTap: () { Navigator.pop(ctx); _pickAndSendMedia(false); }),
         ListTile(leading: const Icon(Icons.video_library_outlined, color: accent), title: const Text('إرسال فيديو'),
           onTap: () { Navigator.pop(ctx); _pickAndSendMedia(true); }),
+        ListTile(leading: const Icon(Icons.attach_file_rounded, color: accent), title: const Text('إرسال ملف (25 MB)'),
+          onTap: () { Navigator.pop(ctx); _pickAndSendFile(); }),
       ])),
     );
   }
@@ -5050,6 +5112,22 @@ class _ChatPageState extends State<ChatPage> {
                           ),
                         if (rows[i]['message_type'] == 'audio' && rows[i]['media_url'] != null)
                           ChatAudioMessage(url: rows[i]['media_url'].toString()),
+                        if (rows[i]['message_type'] == 'file')
+                          InkWell(
+                            onTap: rows[i]['media_url'] == null ? null : () async {
+                              final uri = Uri.tryParse(rows[i]['media_url'].toString());
+                              if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+                            },
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              const Icon(Icons.insert_drive_file_rounded, color: accent, size: 30),
+                              const SizedBox(width: 8),
+                              Flexible(child: SizedBox(width: 190, child: Text(
+                                rows[i]['body'].toString().replaceFirst('📎 ', ''),
+                                maxLines: 2, overflow: TextOverflow.ellipsis,
+                              ))),
+                              const Icon(Icons.open_in_new_rounded, size: 16),
+                            ]),
+                          ),
                         if ((rows[i]['message_type'] ?? 'text') == 'text')
                           Text(rows[i]['body'].toString()),
                         if (rows[i]['edited_at'] != null)
