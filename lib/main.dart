@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
+import 'package:camera/camera.dart' as camera;
 import 'package:video_player/video_player.dart';
 import 'package:filmkit/filmkit.dart' as filmkit;
 import 'package:gal/gal.dart';
@@ -902,7 +903,8 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
 
 
 class BoshnawPage extends StatefulWidget {
-  const BoshnawPage({super.key});
+  const BoshnawPage({super.key, this.autoOpenCamera = false});
+  final bool autoOpenCamera;
   @override
   State<BoshnawPage> createState() => _BoshnawPageState();
 }
@@ -912,7 +914,13 @@ class _BoshnawPageState extends State<BoshnawPage> {
   bool _busy = false;
 
   @override
-  void initState() { super.initState(); _photos = _loadPhotos(); }
+  void initState() {
+    super.initState();
+    _photos = _loadPhotos();
+    if (widget.autoOpenCamera) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _capture(CameraDevice.front));
+    }
+  }
 
   Future<List<Map<String, dynamic>>> _loadPhotos() async {
     final client = Supabase.instance.client;
@@ -939,8 +947,10 @@ class _BoshnawPageState extends State<BoshnawPage> {
   Future<void> _capture(CameraDevice camera) async {
     if (_busy) return;
     try {
-      final photo = await ImagePicker().pickImage(source: ImageSource.camera,
-        preferredCameraDevice: camera, imageQuality: 88, maxWidth: 1800);
+      final photo = await Navigator.push<XFile>(context, MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => VedoroCameraCapturePage(startFront: camera == CameraDevice.front),
+      ));
       if (photo == null || !mounted) return;
       final editor = TextEditingController();
       final overlay = await showDialog<String>(context: context, builder: (dialogContext) => AlertDialog(
@@ -1053,6 +1063,144 @@ class _BoshnawPageState extends State<BoshnawPage> {
         },
       )),
     ]),
+  );
+}
+
+
+class VedoroCameraCapturePage extends StatefulWidget {
+  const VedoroCameraCapturePage({super.key, this.startFront = true});
+  final bool startFront;
+
+  @override
+  State<VedoroCameraCapturePage> createState() => _VedoroCameraCapturePageState();
+}
+
+class _VedoroCameraCapturePageState extends State<VedoroCameraCapturePage> {
+  camera.CameraController? _controller;
+  List<camera.CameraDescription> _cameras = [];
+  bool _initializing = true;
+  bool _takingPhoto = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _initializeCamera(widget.startFront ? camera.CameraLensDirection.front : camera.CameraLensDirection.back);
+  }
+
+  Future<void> _initializeCamera(camera.CameraLensDirection direction) async {
+    setState(() { _initializing = true; _error = null; });
+    try {
+      _cameras = await camera.availableCameras();
+      if (_cameras.isEmpty) throw Exception('لا توجد كاميرا متاحة');
+      final selected = _cameras.firstWhere(
+        (item) => item.lensDirection == direction,
+        orElse: () => _cameras.first,
+      );
+      final old = _controller;
+      _controller = null;
+      await old?.dispose();
+      final next = camera.CameraController(
+        selected,
+        camera.ResolutionPreset.high,
+        enableAudio: false,
+      );
+      await next.initialize();
+      if (!mounted) { await next.dispose(); return; }
+      setState(() { _controller = next; _initializing = false; });
+    } catch (e) {
+      if (mounted) setState(() { _error = 'تعذر تشغيل الكاميرا: $e'; _initializing = false; });
+    }
+  }
+
+  Future<void> _switchCamera() async {
+    if (_takingPhoto || _initializing || _cameras.length < 2) return;
+    final current = _controller?.description.lensDirection;
+    final next = current == camera.CameraLensDirection.front
+      ? camera.CameraLensDirection.back : camera.CameraLensDirection.front;
+    await _initializeCamera(next);
+  }
+
+  Future<void> _takePhoto() async {
+    final active = _controller;
+    if (active == null || !active.value.isInitialized || _takingPhoto) return;
+    setState(() => _takingPhoto = true);
+    try {
+      final photo = await active.takePicture();
+      if (mounted) Navigator.pop(context, XFile(photo.path));
+    } catch (e) {
+      if (mounted) setState(() { _takingPhoto = false; _error = 'تعذر التقاط الصورة: $e'; });
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = _controller;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(child: Stack(fit: StackFit.expand, children: [
+        if (active != null && active.value.isInitialized)
+          Center(child: camera.CameraPreview(active))
+        else
+          Center(child: _error == null
+            ? const CircularProgressIndicator(color: accent)
+            : Padding(padding: const EdgeInsets.all(28), child: Text(_error!, textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white)))),
+        Positioned(
+          top: 10, left: 12, right: 12,
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            _cameraControl(Icons.close_rounded, () => Navigator.pop(context)),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(20)),
+              child: Text(active?.description.lensDirection == camera.CameraLensDirection.front
+                ? 'الكاميرا الأمامية' : 'الكاميرا الخلفية',
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+            ),
+            _cameraControl(Icons.flip_camera_android_rounded, _switchCamera,
+              enabled: !_initializing && _cameras.length > 1),
+          ]),
+        ),
+        Positioned(
+          bottom: 22, left: 0, right: 0,
+          child: Center(
+            child: GestureDetector(
+              onTap: _initializing || _takingPhoto || active == null ? null : _takePhoto,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                width: 78, height: 78,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white,
+                  border: Border.all(color: accent, width: 5),
+                  boxShadow: [BoxShadow(color: accent.withValues(alpha: .35), blurRadius: 22)],
+                ),
+                child: _takingPhoto
+                  ? const Padding(padding: EdgeInsets.all(23), child: CircularProgressIndicator(strokeWidth: 2, color: accent))
+                  : const Icon(Icons.camera_alt_rounded, color: Color(0xFF261642), size: 34),
+              ),
+            ),
+          ),
+        ),
+      ])),
+    );
+  }
+
+  Widget _cameraControl(IconData icon, VoidCallback onTap, {bool enabled = true}) => Material(
+    color: Colors.black45,
+    shape: const CircleBorder(),
+    child: InkWell(
+      customBorder: const CircleBorder(),
+      onTap: enabled ? onTap : null,
+      child: Padding(padding: const EdgeInsets.all(12),
+        child: Icon(icon, color: enabled ? Colors.white : Colors.white38, size: 25)),
+    ),
   );
 }
 
@@ -3992,7 +4140,8 @@ class _MessagesPageState extends State<MessagesPage> {
         const Expanded(child: Text('الرسائل', style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold))),
         IconButton.filledTonal(
           tooltip: 'BOS HNAW',
-          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BoshnawPage())),
+          onPressed: () => Navigator.push(context, MaterialPageRoute(
+            builder: (_) => const BoshnawPage(autoOpenCamera: true))),
           icon: const Icon(Icons.camera_alt_rounded, color: accent),
         ),
         const SizedBox(width: 8),
