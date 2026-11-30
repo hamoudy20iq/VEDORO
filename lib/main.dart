@@ -3963,6 +3963,14 @@ class _MessagesPageState extends State<MessagesPage> {
             if (mounted) setState(() => _chats = _loadChats());
           },
         )
+        ..onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'messages',
+          callback: (_) {
+            if (mounted) setState(() => _chats = _loadChats());
+          },
+        )
         ..subscribe();
     }
   }
@@ -4007,7 +4015,16 @@ class _MessagesPageState extends State<MessagesPage> {
     } catch (_) {
       // Keep the conversation list available even if preview loading fails.
     }
-    return latest.values.toList();
+    final result = latest.values.toList();
+    // Keep conversations with the most recent activity at the top.
+    result.sort((a, b) {
+      final aTime = DateTime.tryParse(a['created_at']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0);
+      final bTime = DateTime.tryParse(b['created_at']?.toString() ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0);
+      return bTime.compareTo(aTime);
+    });
+    return result;
   }
 
   Future<void> _newChat() async {
@@ -4959,7 +4976,10 @@ class _ChatPageState extends State<ChatPage> {
           builder: (context, snap) {
             if (!snap.hasData) return const Center(child: CircularProgressIndicator(color: accent));
             final rows = snap.data!;
+            // The query is newest-first; reverse the scroll axis so the
+            // newest message is anchored at the bottom, like common chat apps.
             return ListView.builder(
+              reverse: true,
               padding: const EdgeInsets.all(14), itemCount: rows.length,
               itemBuilder: (context, i) {
                 final mine = rows[i]['sender_id'] == uid;
