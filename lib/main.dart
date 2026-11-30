@@ -6822,7 +6822,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _sectionTitle(String title) => Padding(
     padding: const EdgeInsets.fromLTRB(18, 22, 18, 8),
     child: Align(alignment: Alignment.centerRight, child: Text(
-      title, style: const TextStyle(color: accent, fontSize: 13, fontWeight: FontWeight.bold),
+      appTranslateText(appLocale.value.languageCode, title), style: const TextStyle(color: accent, fontSize: 13, fontWeight: FontWeight.bold),
     )),
   );
 
@@ -6836,8 +6836,8 @@ class _SettingsPageState extends State<SettingsPage> {
       decoration: BoxDecoration(color: (iconColor ?? accent).withValues(alpha: .13), borderRadius: BorderRadius.circular(14)),
       child: Icon(icon, color: iconColor ?? accent),
     ),
-    title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-    subtitle: Text(subtitle, style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .58), fontSize: 11)),
+    title: Text(appTranslateText(appLocale.value.languageCode, title), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+    subtitle: Text(appTranslateText(appLocale.value.languageCode, subtitle), style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .58), fontSize: 11)),
     trailing: trailing ?? const Icon(Icons.chevron_left_rounded, color: Colors.white38),
     onTap: onTap,
   );
@@ -6880,7 +6880,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }) => SwitchListTile(
     contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 2),
     secondary: Icon(icon, color: accent, size: 23),
-    title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+    title: Text(appTranslateText(appLocale.value.languageCode, title), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
     subtitle: Text(subtitle, style: TextStyle(
       color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .58), fontSize: 11)),
     value: value, onChanged: onChanged, activeColor: accent,
