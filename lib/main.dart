@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'push_notification_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'dart:io';
@@ -49,6 +51,14 @@ Future<void> main() async {
     url: 'https://ybgclxavkdakegfpxgqh.supabase.co',
     publishableKey: 'sb_publishable_7zS8HOMf7qQaT0U_MYvcfw_IKA-lQIb',
   );
+  try {
+    await Firebase.initializeApp();
+    await VedoroPushNotifications.initialize();
+  } catch (error) {
+    // Firebase is optional until the project google-services.json is supplied.
+    // Do not block VEDORO startup or Supabase sign-in if push is not configured.
+    debugPrint('VEDORO Push is not configured yet: $error');
+  }
   runApp(const VedoroApp());
 }
 
