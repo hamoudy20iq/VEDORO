@@ -1,0 +1,28 @@
+{
+  "project_info": {
+    "project_number": "534179536328",
+    "project_id": "vedoro-ba5a9",
+    "storage_bucket": "vedoro-ba5a9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:534179536328:android:89e49bde466b2f706434fd",
+        "android_client_info": {
+          "package_name": "com.example.vedoro"
+        }
+      },
+      "api_key": [
+        {
+          "current_key": "AIzaSyAFbJotBDkXS3XEXBHe96H-LsmjH2gSuSc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
