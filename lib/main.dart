@@ -5297,8 +5297,9 @@ class _MusicLibraryPageState extends State<MusicLibraryPage> {
   void initState() { super.initState(); _sounds = _loadSounds(); }
   Future<List<Map<String, dynamic>>> _loadSounds() async {
     final client = Supabase.instance.client;
-    final rows = await client.from('posts').select('id, author_id, caption, thumbnail_path')
+    final rows = await client.from('posts').select('id, author_id, caption, thumbnail_path, audio_source_post_id')
       .eq('post_type', 'video').eq('visibility', 'public').eq('moderation_status', 'approved')
+      .isFilter('audio_source_post_id', null)
       .order('created_at', ascending: false).limit(60);
     if (rows.isEmpty) return [];
     final ids = rows.map((r) => r['author_id'].toString()).toSet().toList();
