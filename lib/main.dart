@@ -5343,7 +5343,7 @@ class _MusicLibraryPageState extends State<MusicLibraryPage> {
               trailing: const Icon(Icons.add_circle_outline_rounded, color: accent),
               onTap: () => Navigator.pop(context, sound),
             );
-          }),
+          });
       },
     ),
   );
