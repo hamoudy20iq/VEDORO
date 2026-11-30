@@ -41,6 +41,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
       client.from('verification_requests').select('id').eq('status', 'pending'),
       client.from('content_reports').select('id').eq('status', 'pending'),
       client.from('profile_reports').select('id').eq('status', 'pending'),
+      client.from('story_reports').select('id').eq('status', 'pending'),
       client.from('posts').select('id').eq('moderation_status', 'pending'),
       client.from('gem_topup_requests').select('id').eq('status', 'pending'),
     ]);
@@ -48,8 +49,9 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
       'verification': values[0].length,
       'contentReports': values[1].length,
       'profileReports': values[2].length,
-      'posts': values[3].length,
-      'topups': values[4].length,
+      'storyReports': values[3].length,
+      'posts': values[4].length,
+      'topups': values[5].length,
     };
   }
 
@@ -116,6 +118,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                 _metric('طلبات التوثيق المعلّقة', c['verification'] ?? 0, Icons.verified_user_outlined),
                 _metric('بلاغات المنشورات', c['contentReports'] ?? 0, Icons.flag_outlined),
                 _metric('بلاغات الحسابات', c['profileReports'] ?? 0, Icons.person_off_outlined),
+                _metric('بلاغات القصص', c['storyReports'] ?? 0, Icons.auto_awesome_outlined),
                 _metric('منشورات بانتظار المراجعة', c['posts'] ?? 0, Icons.video_library_outlined),
                 _metric('طلبات شحن الجواهر', c['topups'] ?? 0, Icons.diamond_outlined),
                 const SizedBox(height: 18),
@@ -234,7 +237,7 @@ class AdminReportsPage extends StatefulWidget {
 class _AdminReportsPageState extends State<AdminReportsPage> with SingleTickerProviderStateMixin {
   late TabController _tabs;
   @override
-  void initState() { super.initState(); _tabs = TabController(length: 2, vsync: this); }
+  void initState() { super.initState(); _tabs = TabController(length: 3, vsync: this); }
   @override
   void dispose() { _tabs.dispose(); super.dispose(); }
 
@@ -291,11 +294,12 @@ class _AdminReportsPageState extends State<AdminReportsPage> with SingleTickerPr
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('مراجعة البلاغات'),
-      bottom: TabBar(controller: _tabs, tabs: const [Tab(text: 'المنشورات'), Tab(text: 'الحسابات')]),
+      bottom: TabBar(controller: _tabs, tabs: const [Tab(text: 'المنشورات'), Tab(text: 'الحسابات'), Tab(text: 'القصص')]),
     ),
     body: TabBarView(controller: _tabs, children: [
       _reportList('content_reports', 'post_id'),
       _reportList('profile_reports', 'reported_user_id'),
+      _reportList('story_reports', 'story_id'),
     ]),
   );
 }
