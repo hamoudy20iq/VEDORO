@@ -5,12 +5,17 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: vedoro-android-release-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   build-android:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -20,6 +25,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+
+      - name: Set up Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -31,6 +39,7 @@ jobs:
         run: |
           flutter --version
           java -version
+          ./android/gradlew --version
 
       - name: Install dependencies
         run: flutter pub get
@@ -39,8 +48,19 @@ jobs:
         run: flutter analyze --no-pub
         continue-on-error: true
 
-      - name: Build release APK
-        run: flutter build apk --release
+      - name: Build release APK with retry for temporary repository rate limits
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if flutter build apk --release; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build failed; retrying after temporary dependency repository throttling..."
+              sleep $((attempt * 30))
+            fi
+          done
+          exit 1
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
