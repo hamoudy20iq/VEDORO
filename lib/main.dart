@@ -18,6 +18,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'call_page.dart';
 import 'auth_gate.dart';
+import 'admin_dashboard.dart';
 import 'app_localizations.dart';
 import 'vedoro_brand.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -6530,7 +6531,10 @@ class _ProfilePageState extends State<ProfilePage> {
                       ? Align(
                           alignment: Alignment.centerRight,
                           child: TextButton.icon(
-                            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminReviewPage())),
+                            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminDashboardPage(
+                              onReviewPosts: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminReviewPage())),
+                              onReviewTopups: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminGemTopupsPage())),
+                            ))),
                             icon: const Icon(Icons.admin_panel_settings_outlined, size: 17),
                             label: const Text('مراجعة المنشورات'),
                           ),
@@ -6692,10 +6696,10 @@ class _AccountCenterPageState extends State<AccountCenterPage> {
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CreatorAnalyticsPage()))),
           ]),
           _group([
-            _centerTile(icon: Icons.shield_outlined, title: 'كلمة السر والأمان',
-              subtitle: 'تغيير كلمة المرور ومراجعة جلسة الدخول',
+            _centerTile(icon: Icons.shield_outlined, title: 'مركز الأمان',
+              subtitle: 'كلمة المرور والأجهزة والحسابات المحظورة والكلمات المخفية',
               onTap: () => Navigator.push(context, MaterialPageRoute(
-                builder: (_) => const AccountSecurityPage()))),
+                builder: (_) => const SafetyCenterPage()))),
             _centerTile(icon: Icons.hub_outlined, title: 'التجارب المتصلة',
               subtitle: 'إدارة ميزات VEDORO والربط بين خدمات التطبيق',
               onTap: () => _info('التجارب المتصلة',
@@ -6863,6 +6867,68 @@ class _AccountSecurityPageState extends State<AccountSecurityPage> {
           if (yes == true) await auth.signOut();
         }, icon: const Icon(Icons.logout), label: const Text('تسجيل الخروج من هذا الجهاز')),
       ]));
+  }
+}
+
+class SafetyCenterPage extends StatelessWidget {
+  const SafetyCenterPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final client = Supabase.instance.client;
+    final uid = client.auth.currentUser?.id;
+    return Scaffold(
+      appBar: AppBar(title: const Text('مركز الأمان')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        const Card(child: ListTile(
+          leading: Icon(Icons.security, color: accent, size: 30),
+          title: Text('حافظ على أمان حسابك', style: TextStyle(fontWeight: FontWeight.bold)),
+          subtitle: Text('راجع الأجهزة المسجلة، واستخدم كلمة مرور قوية، وتحكم بالحسابات والتعليقات التي تتفاعل معها.'),
+        )),
+        Card(child: ListTile(
+          leading: const Icon(Icons.password_rounded, color: accent),
+          title: const Text('كلمة المرور والجلسة الحالية'),
+          subtitle: const Text('تغيير كلمة المرور ومراجعة تسجيل الدخول'),
+          trailing: const Icon(Icons.chevron_left),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountSecurityPage())),
+        )),
+        Card(child: ListTile(
+          leading: const Icon(Icons.block_rounded, color: accent),
+          title: const Text('الحسابات المحظورة'),
+          subtitle: const Text('إدارة الحسابات التي منعتها من التواصل معك'),
+          trailing: const Icon(Icons.chevron_left),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BlockedAccountsPage())),
+        )),
+        Card(child: ListTile(
+          leading: const Icon(Icons.filter_alt_outlined, color: accent),
+          title: const Text('الكلمات المخفية'),
+          subtitle: const Text('إدارة الكلمات التي تريد إخفاءها من التعليقات'),
+          trailing: const Icon(Icons.chevron_left),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HiddenWordsPage())),
+        )),
+        const SizedBox(height: 18),
+        const Text('الأجهزة التي سجلت الدخول', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        if (uid == null) const Text('سجّل الدخول لعرض الأجهزة.')
+        else FutureBuilder<List<Map<String, dynamic>>>(
+          future: client.from('user_devices').select('device_id, device_label, created_at, last_seen_at')
+              .eq('user_id', uid).order('last_seen_at', ascending: false).limit(20)
+              .then((rows) => List<Map<String, dynamic>>.from(rows)),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+            if (snapshot.hasError) return Text('تعذر تحميل الأجهزة: ${snapshot.error}');
+            final devices = snapshot.data ?? [];
+            if (devices.isEmpty) return const Text('لا توجد أجهزة مسجلة حالياً.');
+            return Column(children: devices.map((device) => Card(child: ListTile(
+              leading: const Icon(Icons.phone_android, color: accent),
+              title: Text((device['device_label'] ?? 'جهاز VEDORO').toString()),
+              subtitle: Text('آخر نشاط: ${device['last_seen_at'] ?? device['created_at'] ?? 'غير متوفر'}'),
+            ))).toList());
+          },
+        ),
+        const SizedBox(height: 8),
+        const Text('هذه القائمة تعرض الأجهزة المسجلة ونشاطها، ولا تنهي الجلسات البعيدة حالياً.', style: TextStyle(color: Colors.grey, height: 1.5)),
+      ]),
+    );
   }
 }
 
