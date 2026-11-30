@@ -6053,9 +6053,9 @@ class _ProfilePageState extends State<ProfilePage> {
               decoration: const InputDecoration(labelText: 'نبذة عنك', alignLabelWithHint: true)),
             const SizedBox(height: 22),
             FilledButton(
-              onPressed: () { if (formKey.currentState!.validate() && birth.text.trim().isNotEmpty) Navigator.pop(context, {
+              onPressed: () { if (formKey.currentState!.validate()) Navigator.pop(context, {
                 'username': username.text.trim().toLowerCase(), 'display_name': displayName.text.trim(),
-                'bio': bio.text.trim(), 'birth_date': birth.text.trim(), 'gender': gender,
+                'bio': bio.text.trim(),
               }); },
               style: FilledButton.styleFrom(backgroundColor: accent, minimumSize: const Size.fromHeight(50)),
               child: const Text('حفظ التغييرات')),
@@ -6576,7 +6576,7 @@ class _AccountInformationPageState extends State<AccountInformationPage> {
         const SizedBox(height: 20),
         FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'جارٍ الحفظ...' : 'حفظ معلومات الحساب')),
         const SizedBox(height: 12),
-        const Text('ملاحظة: البلد والجنس وتاريخ الميلاد معلومات اختيارية، ويمكن تركها فارغة.', style: TextStyle(color: Colors.grey)),
+        const Text('الجنس وتاريخ الميلاد معلومات اختيارية، ويمكن تركها فارغة.', style: TextStyle(color: Colors.grey)),
       ]));
   }
 }
