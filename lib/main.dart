@@ -6532,9 +6532,28 @@ class _AccountInformationPageState extends State<AccountInformationPage> {
   @override
   void initState() {
     super.initState();
-    final meta = Supabase.instance.client.auth.currentUser?.userMetadata ?? {};
-    _birth.text = (meta['birth_date'] ?? '').toString();
-    _gender = meta['gender']?.toString();
+    _loadAccountDetails();
+  }
+
+  Future<void> _loadAccountDetails() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    final meta = user?.userMetadata ?? {};
+    var birth = (meta['birth_date'] ?? '').toString();
+    var gender = meta['gender']?.toString();
+    if (user != null) {
+      try {
+        final profile = await client.from('profiles')
+            .select('birth_date, gender').eq('id', user.id).maybeSingle();
+        birth = (profile?['birth_date'] ?? birth).toString();
+        gender = profile?['gender']?.toString() ?? gender;
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _birth.text = birth;
+      _gender = gender;
+    });
   }
   @override
   void dispose() { _birth.dispose(); super.dispose(); }
