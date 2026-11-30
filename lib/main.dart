@@ -6910,7 +6910,7 @@ class SafetyCenterPage extends StatelessWidget {
         const SizedBox(height: 8),
         if (uid == null) const Text('سجّل الدخول لعرض الأجهزة.')
         else FutureBuilder<List<Map<String, dynamic>>>(
-          future: client.from('user_devices').select('device_id, device_label, created_at, last_seen_at')
+          future: client.from('user_devices').select('device_id, device_label, first_seen_at, last_seen_at')
               .eq('user_id', uid).order('last_seen_at', ascending: false).limit(20)
               .then((rows) => List<Map<String, dynamic>>.from(rows)),
           builder: (context, snapshot) {
@@ -6921,7 +6921,7 @@ class SafetyCenterPage extends StatelessWidget {
             return Column(children: devices.map((device) => Card(child: ListTile(
               leading: const Icon(Icons.phone_android, color: accent),
               title: Text((device['device_label'] ?? 'جهاز VEDORO').toString()),
-              subtitle: Text('آخر نشاط: ${device['last_seen_at'] ?? device['created_at'] ?? 'غير متوفر'}'),
+              subtitle: Text('آخر نشاط: ${device['last_seen_at'] ?? device['first_seen_at'] ?? 'غير متوفر'}'),
             ))).toList());
           },
         ),
