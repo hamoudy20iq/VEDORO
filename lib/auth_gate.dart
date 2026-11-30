@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'main.dart' show MainScreen, appLocale;
 import 'app_localizations.dart';
+import 'vedoro_brand.dart';
 
 const _accent = Color(0xFF9B6DFF);
 const _background = Color(0xFF08080D);
@@ -313,10 +314,8 @@ class _AuthScreenState extends State<AuthScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const SizedBox(height: 28),
-                    const Icon(Icons.play_circle_fill_rounded, color: _accent, size: 76),
-                    const SizedBox(height: 12),
-                    const Text('VEDORO', textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 4)),
+                    const VedoroBrand(markSize: 112, showWordmark: true),
+
                     const SizedBox(height: 8),
                     const Text('مجتمعك. فيديوهاتك. لحظاتك.', textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.white60, fontSize: 15)),
