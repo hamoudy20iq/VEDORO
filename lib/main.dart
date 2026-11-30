@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:camera/camera.dart' as camera;
+import 'package:ffmpeg_kit_flutter_new_video/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new_video/return_code.dart';
 import 'package:video_player/video_player.dart';
 import 'package:filmkit/filmkit.dart' as filmkit;
 import 'package:gal/gal.dart';
@@ -1421,7 +1423,19 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
       if (!await tempFile.exists() || await tempFile.length() == 0) {
         throw const FileSystemException('ملف الفيديو فارغ');
       }
-      await Gal.putVideo(tempFile.path, album: 'VEDORO');
+      final watermarkedPath = '${Directory.systemTemp.path}/vedoro_watermarked_${DateTime.now().microsecondsSinceEpoch}.mp4';
+      final inputPath = tempFile.path.replaceAll("'", "\\'");
+      final outputPath = watermarkedPath.replaceAll("'", "\\'");
+      final command = "-y -i '$inputPath' -vf \"drawtext=text='VEDORO':fontcolor=white@0.88:fontsize=28:box=1:boxcolor=black@0.38:boxborderw=10:x=w-tw-24:y=h-th-28\" -c:v mpeg4 -q:v 3 -c:a aac -b:a 128k -movflags +faststart '$outputPath'";
+      final session = await FFmpegKit.execute(command);
+      final returnCode = await session.getReturnCode();
+      final watermarkedFile = File(watermarkedPath);
+      if (!ReturnCode.isSuccess(returnCode) || !await watermarkedFile.exists() || await watermarkedFile.length() == 0) {
+        final logs = (await session.getLogs()).map((log) => log.getMessage()).join('\\n');
+        throw Exception('تعذر إضافة علامة VEDORO المائية للفيديو. $logs');
+      }
+      await Gal.putVideo(watermarkedFile.path, album: 'VEDORO');
+      try { await watermarkedFile.delete(); } catch (_) {}
       if (mounted) {
         setState(() => downloadProgress = 1);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2210,7 +2224,7 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.black54, Colors.transparent, Colors.transparent, Colors.black87], stops: [0, .2, .55, 1]))),
         if (downloading)
           Positioned(
-            left: 16, right: 86, bottom: 92,
+            left: 16, right: 86, bottom: 24,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
@@ -4457,7 +4471,7 @@ class _ChatPageState extends State<ChatPage> {
   Future<List<Map<String, dynamic>>> _load() async {
     final client = Supabase.instance.client;
     final rows = await client.from('messages').select('id, sender_id, body, created_at, read_at, message_type, media_path, media_mime, reply_to_message_id')
-      .eq('conversation_id', widget.conversationId).order('created_at');
+      .eq('conversation_id', widget.conversationId).order('created_at', ascending: false);
     final messages = List<Map<String, dynamic>>.from(rows);
     final unreadIds = messages.where((m) => m['sender_id'] != client.auth.currentUser!.id && m['read_at'] == null)
       .map((m) => m['id'].toString()).toList();
@@ -4865,19 +4879,39 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _send() async {
     final body = _input.text.trim();
-    final user = Supabase.instance.client.auth.currentUser;
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
     if (body.isEmpty || user == null || _sending) return;
-    setState(() => _sending = true);
+    final reply = _replyTo;
+    final optimisticId = 'local-${DateTime.now().microsecondsSinceEpoch}';
+    final optimistic = <String, dynamic>{
+      'id': optimisticId, 'sender_id': user.id, 'body': body,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+      'read_at': null, 'message_type': 'text', 'media_path': null,
+      'media_mime': null, 'reply_to_message_id': reply?['id'],
+      'sender_profile': {'id': user.id, 'username': 'me', 'avatar_path': null},
+      'reactions': <Map<String, dynamic>>[], 'is_pending': true,
+    };
+    final previousMessages = _messages;
+    _input.clear();
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _sending = true;
+      _replyTo = null;
+      _messages = previousMessages.then((items) => [optimistic, ...items]);
+    });
+    _publishTyping(false);
     try {
-      await Supabase.instance.client.from('messages').insert({
+      await client.from('messages').insert({
         'conversation_id': widget.conversationId, 'sender_id': user.id, 'body': body,
-        if (_replyTo != null) 'reply_to_message_id': _replyTo!['id'],
+        if (reply != null) 'reply_to_message_id': reply['id'],
       });
-      _input.clear();
-      _publishTyping(false);
-      if (mounted) setState(() { _replyTo = null; _messages = _load(); });
+      if (mounted) setState(() => _messages = _load());
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر إرسال الرسالة: $e')));
+      if (mounted) {
+        setState(() => _messages = _load());
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر إرسال الرسالة: $e')));
+      }
     } finally { if (mounted) setState(() => _sending = false); }
   }
   @override
