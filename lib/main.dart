@@ -3950,6 +3950,7 @@ class _MessagesPageState extends State<MessagesPage> {
   RealtimeChannel? _membershipChannel;
   Timer? _chatRefreshDebounce;
   bool _chatRefreshInFlight = false;
+  bool _chatRefreshPending = false;
   @override
   void initState() {
     super.initState();
@@ -3981,7 +3982,8 @@ class _MessagesPageState extends State<MessagesPage> {
   void _scheduleChatRefresh() {
     _chatRefreshDebounce?.cancel();
     _chatRefreshDebounce = Timer(const Duration(milliseconds: 300), () async {
-      if (!mounted || _chatRefreshInFlight) return;
+      if (!mounted) return;
+      if (_chatRefreshInFlight) { _chatRefreshPending = true; return; }
       _chatRefreshInFlight = true;
       try { final fresh = await _loadChats(); if (mounted) setState(() => _chats = Future.value(fresh)); }
       finally { _chatRefreshInFlight = false; }
@@ -4345,6 +4347,7 @@ class _ChatPageState extends State<ChatPage> {
   RealtimeChannel? _incomingCallChannel;
   Timer? _messageRefreshDebounce;
   bool _messageRefreshInFlight = false;
+  bool _messageRefreshPending = false;
   bool _incomingPromptOpen = false;
   static const _reactionEmojis = ['❤️', '😂', '😮', '😢', '🔥', '👏'];
   @override
@@ -4505,15 +4508,19 @@ class _ChatPageState extends State<ChatPage> {
   void _scheduleMessageRefresh() {
     _messageRefreshDebounce?.cancel();
     _messageRefreshDebounce = Timer(const Duration(milliseconds: 250), () async {
-      if (!mounted || _messageRefreshInFlight) return;
+      if (!mounted) return;
+      if (_messageRefreshInFlight) { _messageRefreshPending = true; return; }
       _messageRefreshInFlight = true;
       try { final fresh = await _load(); if (mounted) setState(() => _messages = Future.value(fresh)); }
-      finally { _messageRefreshInFlight = false; }
+      finally {
+        _messageRefreshInFlight = false;
+        if (_messageRefreshPending && mounted) { _messageRefreshPending = false; _scheduleMessageRefresh(); }
+      }
     });
   }
   Future<List<Map<String, dynamic>>> _load() async {
     final client = Supabase.instance.client;
-    final rows = await client.from('messages').select('id, sender_id, body, created_at, read_at, message_type, media_path, media_mime, reply_to_message_id')
+    final rows = await client.from('messages').select('id, sender_id, body, created_at, read_at, edited_at, message_type, media_path, media_mime, reply_to_message_id')
       .eq('conversation_id', widget.conversationId)
       .order('created_at', ascending: false).order('id', ascending: false).limit(100);
     final messages = List<Map<String, dynamic>>.from(rows);
