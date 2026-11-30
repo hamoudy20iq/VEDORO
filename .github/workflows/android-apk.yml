@@ -44,18 +44,19 @@ jobs:
           test -n "$FLUTTER_ROOT"
           printf 'flutter.sdk=%s\n' "$FLUTTER_ROOT" > local.properties
 
-      - name: Generate Gradle wrapper outside Android project
+      - name: Generate Gradle wrapper in a temporary basic project
         shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/gradle-wrapper-bootstrap"
-          cd "$RUNNER_TEMP/gradle-wrapper-bootstrap"
+          set -euo pipefail
+          BOOTSTRAP_DIR="$RUNNER_TEMP/gradle-wrapper-bootstrap"
+          mkdir -p "$BOOTSTRAP_DIR"
+          cd "$BOOTSTRAP_DIR"
+          gradle init --type basic --dsl kotlin --project-name wrapper-bootstrap --no-incubating --overwrite
           gradle wrapper --gradle-version 9.5.0
-          cp gradlew "$GITHUB_WORKSPACE/android/gradlew"
-          cp gradlew.bat "$GITHUB_WORKSPACE/android/gradlew.bat"
-          mkdir -p "$GITHUB_WORKSPACE/android/gradle/wrapper"
-          cp gradle/wrapper/gradle-wrapper.jar "$GITHUB_WORKSPACE/android/gradle/wrapper/"
-          cp gradle/wrapper/gradle-wrapper.properties "$GITHUB_WORKSPACE/android/gradle/wrapper/"
-          chmod +x "$GITHUB_WORKSPACE/android/gradlew"
+          install -D -m 0755 gradlew "$GITHUB_WORKSPACE/android/gradlew"
+          install -D gradlew.bat "$GITHUB_WORKSPACE/android/gradlew.bat"
+          install -D gradle/wrapper/gradle-wrapper.jar "$GITHUB_WORKSPACE/android/gradle/wrapper/gradle-wrapper.jar"
+          install -D gradle/wrapper/gradle-wrapper.properties "$GITHUB_WORKSPACE/android/gradle/wrapper/gradle-wrapper.properties"
 
       - name: Show tool versions
         run: |
