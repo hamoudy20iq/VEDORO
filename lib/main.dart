@@ -14,6 +14,7 @@ import 'package:share_plus/share_plus.dart';
 import 'call_page.dart';
 import 'auth_gate.dart';
 import 'app_localizations.dart';
+import 'vedoro_brand.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier(ThemeMode.dark);
@@ -2064,6 +2065,11 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
                   : const CircularProgressIndicator(color: accent))),
         ),
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.black54, Colors.transparent, Colors.transparent, Colors.black87], stops: [0, .2, .55, 1]))),
+        const Positioned(
+          left: 14,
+          bottom: 20,
+          child: VedoroWatermark(opacity: .58),
+        ),
         if (showControls && ready && !controller!.value.isPlaying)
           const Center(child: Icon(Icons.play_arrow_rounded, size: 78, color: Colors.white)),
         Positioned(
