@@ -31,15 +31,23 @@ jobs:
         with:
           gradle-version: '9.5.0'
 
-      - name: Generate missing Gradle wrapper
-        working-directory: android
-        run: gradle wrapper --gradle-version 9.5.0
-
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
+
+      - name: Create Flutter local.properties
+        working-directory: android
+        shell: bash
+        run: |
+          test -n "$FLUTTER_ROOT"
+          printf 'flutter.sdk=%s\n' "$FLUTTER_ROOT" > local.properties
+          cat local.properties
+
+      - name: Generate missing Gradle wrapper
+        working-directory: android
+        run: gradle wrapper --gradle-version 9.5.0
 
       - name: Show tool versions
         run: |
