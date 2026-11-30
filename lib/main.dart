@@ -1088,6 +1088,8 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
   int _watchedMs = 0;
   bool _savingView = false;
   double playbackSpeed = 1.0;
+  bool downloading = false;
+  double downloadProgress = 0;
 
   @override
   void initState() {
@@ -1261,12 +1263,11 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
   }
 
   Future<void> _downloadVideo() async {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('جارٍ تنزيل الفيديو إلى معرض الهاتف...')),
-    );
+    if (!mounted || downloading) return;
+    setState(() { downloading = true; downloadProgress = 0; });
     final client = HttpClient();
     File? tempFile;
+    IOSink? sink;
     try {
       final uri = Uri.parse(widget.video.url);
       final response = await client.getUrl(uri).then((request) => request.close());
@@ -1277,12 +1278,25 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
       final extension = ['mp4', 'mov', 'webm'].contains(rawExtension) ? rawExtension : 'mp4';
       final fileName = 'vedoro_${DateTime.now().microsecondsSinceEpoch}.$extension';
       tempFile = File('${Directory.systemTemp.path}/$fileName');
-      await response.pipe(tempFile.openWrite());
+      sink = tempFile.openWrite();
+      var received = 0;
+      final total = response.contentLength;
+      await for (final chunk in response) {
+        sink.add(chunk);
+        received += chunk.length;
+        if (mounted && total > 0) {
+          setState(() => downloadProgress = (received / total).clamp(0.0, 1.0));
+        }
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
       if (!await tempFile.exists() || await tempFile.length() == 0) {
         throw const FileSystemException('ملف الفيديو فارغ');
       }
       await Gal.putVideo(tempFile.path, album: 'VEDORO');
       if (mounted) {
+        setState(() => downloadProgress = 1);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('تم حفظ الفيديو في معرض الهاتف ضمن ألبوم VEDORO 💜')),
         );
@@ -1294,8 +1308,10 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
         );
       }
     } finally {
+      try { await sink?.close(); } catch (_) {}
       client.close(force: true);
       try { if (tempFile != null && await tempFile.exists()) await tempFile.delete(); } catch (_) {}
+      if (mounted) setState(() => downloading = false);
     }
   }
 
@@ -2065,6 +2081,30 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
                   : const CircularProgressIndicator(color: accent))),
         ),
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.black54, Colors.transparent, Colors.transparent, Colors.black87], stops: [0, .2, .55, 1]))),
+        if (downloading)
+          Positioned(
+            left: 16, right: 86, bottom: 92,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: .72),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: accent.withValues(alpha: .45)),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  const Icon(Icons.downloading_rounded, color: accent, size: 18),
+                  const SizedBox(width: 7),
+                  const Expanded(child: Text('جارٍ تنزيل الفيديو', style: TextStyle(color: Colors.white, fontSize: 12))),
+                  Text('${(downloadProgress * 100).round()}%', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                ]),
+                const SizedBox(height: 7),
+                ClipRRect(borderRadius: BorderRadius.circular(8),
+                  child: LinearProgressIndicator(value: downloadProgress, minHeight: 5,
+                    backgroundColor: Colors.white24, color: accent)),
+              ]),
+            ),
+          ),
         const Positioned(
           left: 14,
           bottom: 20,
@@ -2721,108 +2761,140 @@ class _StoryTrayState extends State<StoryTray> {
     }
   }
 
+  Future<void> _showCreateOptions() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      builder: (sheet) => SafeArea(child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 22),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('إضافة جديدة', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 16),
+          Row(children: [
+            Expanded(child: _createChoiceTile(sheet, 'note', Icons.edit_note_rounded, 'ملاحظة كتابة', 'شارك فكرة قصيرة', accent)),
+            const SizedBox(width: 10),
+            Expanded(child: _createChoiceTile(sheet, 'voice', Icons.mic_rounded, 'ملاحظة صوتية', 'سجّل صوتك', const Color(0xFF42B883))),
+            const SizedBox(width: 10),
+            Expanded(child: _createChoiceTile(sheet, 'story', Icons.add_photo_alternate_rounded, 'قصة', 'صورة أو فيديو', const Color(0xFFE879B9))),
+          ]),
+        ]),
+      )),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'note') await _editTextNote();
+    if (choice == 'voice') await _recordVoiceNote();
+    if (choice == 'story') await _addStory();
+  }
+
+  Widget _createChoiceTile(BuildContext sheet, String value, IconData icon, String title, String subtitle, Color color) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: () => Navigator.pop(sheet, value),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 15),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: .10),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: color.withValues(alpha: .35)),
+        ),
+        child: Column(children: [
+          Container(width: 46, height: 46,
+            decoration: BoxDecoration(color: color.withValues(alpha: .18), shape: BoxShape.circle),
+            child: Icon(icon, color: color, size: 25)),
+          const SizedBox(height: 9),
+          Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 3),
+          Text(subtitle, textAlign: TextAlign.center, style: TextStyle(fontSize: 9, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .6))),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: 190,
+    height: 112,
     child: FutureBuilder<List<Map<String, dynamic>>>(
       future: _stories,
-      builder: (context, snapshot) {
-        final all = snapshot.data ?? [];
+      builder: (context, storySnapshot) {
+        final allStories = storySnapshot.data ?? [];
         final grouped = <String, List<Map<String, dynamic>>>{};
-        for (final story in all) {
+        for (final story in allStories) {
           grouped.putIfAbsent(story['user_id'].toString(), () => []).add(story);
         }
         final users = grouped.entries.toList();
         final uid = Supabase.instance.client.auth.currentUser?.id;
-        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(height: 70, child: FutureBuilder<List<Map<String, dynamic>>>(
-            future: _notes,
-            builder: (context, notesSnapshot) {
-              final notes = notesSnapshot.data ?? [];
-              final uid = Supabase.instance.client.auth.currentUser?.id;
-              return ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                children: [
-                  SizedBox(width: 72, child: Column(children: [
-                    GestureDetector(onTap: _editTextNote, child: Stack(alignment: Alignment.bottomRight, children: [
-                      const VedoroAvatar(radius: 22),
-                      Container(width: 18, height: 18, decoration: const BoxDecoration(color: accent, shape: BoxShape.circle),
-                        child: const Icon(Icons.add, color: Colors.white, size: 13)),
-                    ])),
-                    const SizedBox(height: 3),
-                    const Text('ملاحظتك', style: TextStyle(fontSize: 10)),
-                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      GestureDetector(onTap: _editTextNote, child: const Icon(Icons.text_fields, size: 15, color: accent)),
-                      const SizedBox(width: 7),
-                      GestureDetector(onTap: _recordVoiceNote, child: const Icon(Icons.mic_none, size: 15, color: accent)),
-                    ]),
-                  ])),
-                  ...notes.where((n) => n['id'].toString() != uid).map((note) => GestureDetector(
+        return FutureBuilder<List<Map<String, dynamic>>>(
+          future: _notes,
+          builder: (context, noteSnapshot) {
+            final notes = noteSnapshot.data ?? [];
+            return ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              children: [
+                _unifiedAddTile(),
+                ...notes.where((n) => n['id'].toString() != uid).map((note) {
+                  final audio = (note['note_audio_path'] ?? '').toString().isNotEmpty;
+                  return GestureDetector(
                     onTap: () => _showNote(note),
                     child: SizedBox(width: 76, child: Column(children: [
-                      Container(width: 48, height: 48,
-                        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: accent, width: 2)),
-                        child: ClipOval(child: VedoroAvatar(path: note['avatar_path']?.toString(), radius: 23))),
-                      const SizedBox(height: 3),
-                      Text('@${note['username'] ?? 'user'}', style: const TextStyle(fontSize: 9), overflow: TextOverflow.ellipsis),
-                      Icon(note['note_audio_path'] == null ? Icons.chat_bubble_outline : Icons.graphic_eq, size: 13, color: accent),
+                      Container(width: 58, height: 58,
+                        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: accent, width: 2.2)),
+                        child: ClipOval(child: VedoroAvatar(path: note['avatar_path']?.toString(), radius: 27))),
+                      const SizedBox(height: 5),
+                      Text('@${note['username'] ?? 'user'}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 10)),
+                      Icon(audio ? Icons.graphic_eq_rounded : Icons.chat_bubble_outline_rounded, size: 13, color: accent),
                     ])),
-                  )),
-                ],
-              );
-            },
-          )),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(children: [
-              const Expanded(child: Text('القصص', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
-              IconButton(onPressed: _manageCloseFriends, tooltip: 'الأصدقاء المفضلون', icon: const Icon(Icons.people_alt_outlined, color: Colors.green, size: 20)),
-            ]),
-          ),
-          Expanded(child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              Builder(builder: (context) {
-                final mine = grouped[uid] ?? [];
-                return SizedBox(width: 72, child: Column(children: [
-                  GestureDetector(
-                    onTap: mine.isEmpty ? (_uploading ? null : _addStory) : () => Navigator.push(context, MaterialPageRoute(
-                      builder: (_) => StoryViewerPage(stories: mine),
+                  );
+                }),
+                ...users.where((entry) => entry.key != uid).map((entry) {
+                  final first = entry.value.first;
+                  final profile = first['profile'] as Map<String, dynamic>?;
+                  final username = (profile?['username'] ?? 'user').toString();
+                  return GestureDetector(
+                    onTap: () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => StoryViewerPage(stories: entry.value),
                     )).then((_) { if (mounted) setState(() => _stories = _loadStories()); }),
-                    child: Stack(alignment: Alignment.bottomRight, children: [
-                      const VedoroAvatar(radius: 25),
-                      Container(width: 15, height: 15,
-                        decoration: BoxDecoration(color: accent, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1)),
-                        child: const Icon(Icons.add_rounded, size: 10, color: Colors.white)),
-                    ]),
-                  ),
-                  const SizedBox(height: 2),
-                  const Text('قصتك', style: TextStyle(fontSize: 10)),
-                ]));
-              }),
-              ...users.where((entry) => entry.key != uid).map((entry) {
-                final first = entry.value.first;
-                final profile = first['profile'] as Map<String, dynamic>?;
-                final username = (profile?['username'] ?? 'user').toString();
-                return GestureDetector(
-                  onTap: () => Navigator.push(context, MaterialPageRoute(
-                    builder: (_) => StoryViewerPage(stories: entry.value),
-                  )).then((_) { if (mounted) setState(() => _stories = _loadStories()); }),
-                  child: SizedBox(width: 72, child: Column(children: [
-                    Container(padding: const EdgeInsets.all(2),
-                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: accent, width: 2)),
-                      child: VedoroAvatar(path: profile?['avatar_path']?.toString(), radius: 23)),
-                    const SizedBox(height: 5),
-                    Text(username, style: const TextStyle(fontSize: 11), overflow: TextOverflow.ellipsis),
-                  ])),
-                );
-              }),
-            ],
-          )),
-        ]);
+                    child: SizedBox(width: 76, child: Column(children: [
+                      Container(padding: const EdgeInsets.all(2),
+                        decoration: BoxDecoration(shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFFE879B9), width: 2.2)),
+                        child: VedoroAvatar(path: profile?['avatar_path']?.toString(), radius: 25)),
+                      const SizedBox(height: 5),
+                      Text(username, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 10)),
+                      const Icon(Icons.auto_awesome_rounded, size: 13, color: Color(0xFFE879B9)),
+                    ])),
+                  );
+                }),
+                IconButton(
+                  tooltip: 'الأصدقاء المفضلون',
+                  onPressed: _manageCloseFriends,
+                  icon: const Icon(Icons.people_alt_outlined, color: Colors.green),
+                ),
+              ],
+            );
+          },
+        );
       },
     ),
+  );
+
+  Widget _unifiedAddTile() => GestureDetector(
+    onTap: _uploading ? null : _showCreateOptions,
+    child: SizedBox(width: 76, child: Column(children: [
+      Container(width: 58, height: 58,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: const LinearGradient(colors: [Color(0xFF9B6DFF), Color(0xFF6E45CE)]),
+          boxShadow: [BoxShadow(color: accent.withValues(alpha: .25), blurRadius: 14, spreadRadius: 1)],
+        ),
+        child: const Icon(Icons.add_rounded, color: Colors.white, size: 32)),
+      const SizedBox(height: 5),
+      const Text('إضافة', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+      const Text('ملاحظة أو قصة', style: TextStyle(fontSize: 9, color: Colors.white54)),
+    ])),
   );
 }
 
