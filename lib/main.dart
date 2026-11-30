@@ -4522,6 +4522,16 @@ class _ChatPageState extends State<ChatPage> {
     }
     return messages;
   }
+  String _formatMessageTime(dynamic raw) {
+    final parsed = DateTime.tryParse(raw?.toString() ?? '');
+    if (parsed == null) return '';
+    final local = parsed.toLocal();
+    final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
+    final minute = local.minute.toString().padLeft(2, '0');
+    final period = local.hour < 12 ? 'ص' : 'م';
+    return '$hour:$minute $period';
+  }
+
   Future<void> _publishTyping(bool typing) async {
     final uid = Supabase.instance.client.auth.currentUser?.id;
     if (uid == null) return;
@@ -5002,11 +5012,24 @@ class _ChatPageState extends State<ChatPage> {
                           Text(rows[i]['body'].toString()),
                         if (rows[i]['edited_at'] != null)
                           const Padding(padding: EdgeInsets.only(top: 3), child: Text('تم التعديل', style: TextStyle(fontSize: 9, color: Colors.white54))),
-                        if (mine) Padding(
+                        Padding(
                           padding: const EdgeInsets.only(top: 5),
-                          child: Text(
-                            rows[i]['read_at'] == null ? 'تم الإرسال' : 'تمت القراءة',
-                            style: TextStyle(fontSize: 10, color: rows[i]['read_at'] == null ? Colors.white54 : const Color(0xFFBFA4FF)),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              Text(
+                                _formatMessageTime(rows[i]['created_at']),
+                                style: TextStyle(fontSize: 9, color: Colors.white.withValues(alpha: .62)),
+                              ),
+                              if (mine) ...[
+                                const SizedBox(width: 5),
+                                Text(
+                                  rows[i]['read_at'] == null ? 'تم الإرسال' : 'تمت القراءة',
+                                  style: TextStyle(fontSize: 9, color: rows[i]['read_at'] == null ? Colors.white54 : const Color(0xFFBFA4FF)),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                         if ((rows[i]['reactions'] as List? ?? []).isNotEmpty)
