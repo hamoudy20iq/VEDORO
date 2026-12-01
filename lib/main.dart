@@ -154,12 +154,14 @@ class VedoroApp extends StatelessWidget {
           scaffoldBackgroundColor: const Color(0xFFF6F5FA),
           colorScheme: ColorScheme.fromSeed(seedColor: accent, brightness: Brightness.light),
           useMaterial3: true,
+          iconTheme: const IconThemeData(size: 24),
         ),
         darkTheme: ThemeData(
           brightness: Brightness.dark,
           scaffoldBackgroundColor: background,
           colorScheme: ColorScheme.fromSeed(seedColor: accent, brightness: Brightness.dark),
           useMaterial3: true,
+          iconTheme: const IconThemeData(size: 24),
         ),
         home: const AuthGate(),
       ),
@@ -2490,14 +2492,49 @@ class _AnimatedNavIcon extends StatelessWidget {
   const _AnimatedNavIcon({required this.icon, this.selected = false});
   final IconData icon;
   final bool selected;
+
   @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(begin: .82, end: selected ? 1.12 : 1),
-    duration: const Duration(milliseconds: 260),
-    curve: Curves.easeOutBack,
-    builder: (context, scale, child) => Transform.scale(scale: scale, child: child),
-    child: Icon(icon, size: 25),
-  );
+  Widget build(BuildContext context) {
+    final color = selected ? accent : Theme.of(context).iconTheme.color;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      width: 42,
+      height: 38,
+      decoration: BoxDecoration(
+        color: selected ? accent.withValues(alpha: .13) : Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: selected
+            ? [BoxShadow(color: accent.withValues(alpha: .18), blurRadius: 12, spreadRadius: 1)]
+            : const [],
+      ),
+      child: Center(
+        child: AnimatedScale(
+          scale: selected ? 1.13 : 1,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutBack,
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            switchInCurve: Curves.easeOutBack,
+            switchOutCurve: Curves.easeIn,
+            transitionBuilder: (child, animation) => ScaleTransition(
+              scale: animation,
+              child: FadeTransition(opacity: animation, child: child),
+            ),
+            child: Icon(
+              icon,
+              key: ValueKey(icon),
+              size: 24,
+              color: color,
+              shadows: selected
+                  ? [Shadow(color: accent.withValues(alpha: .42), blurRadius: 9)]
+                  : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 
