@@ -27,6 +27,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier(ThemeMode.dark);
 final ValueNotifier<Locale> appLocale = ValueNotifier(const Locale('ar'));
+final RouteObserver<PageRoute<dynamic>> vedoroRouteObserver = RouteObserver<PageRoute<dynamic>>();
 
 final supportedAppLanguages = <Locale, String>{
   const Locale('ar'): 'العربية',
@@ -129,6 +130,7 @@ class VedoroApp extends StatelessWidget {
       valueListenable: appLocale,
       builder: (context, locale, __) => MaterialApp(
         debugShowCheckedModeBanner: false,
+        navigatorObservers: [vedoroRouteObserver],
         title: 'VEDORO',
         locale: locale,
         supportedLocales: supportedAppLanguages.keys.toList(),
@@ -1229,7 +1231,8 @@ class VideoFeedItem extends StatefulWidget {
   State<VideoFeedItem> createState() => _VideoFeedItemState();
 }
 
-class _VideoFeedItemState extends State<VideoFeedItem> {
+class _VideoFeedItemState extends State<VideoFeedItem> with RouteAware {
+  PageRoute<dynamic>? _subscribedRoute;
   VideoPlayerController? controller;
   VideoPlayerController? _audioController;
   bool _syncingAudio = false;
@@ -1254,6 +1257,45 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
   double playbackSpeed = 1.0;
   bool downloading = false;
   double downloadProgress = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute<dynamic> && route != _subscribedRoute) {
+      if (_subscribedRoute != null) vedoroRouteObserver.unsubscribe(this);
+      _subscribedRoute = route;
+      vedoroRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPushNext() {
+    // A profile, chat, or any other page opened above the feed must not leave
+    // the underlying video's audio playing in the background.
+    controller?.pause();
+    _audioController?.pause();
+    _viewTimer?.cancel();
+    _viewTimer = null;
+    _saveViewProgress();
+  }
+
+  @override
+  void didPopNext() {
+    // Resume only the feed item that is still selected after returning.
+    if (!widget.active) return;
+    if (controller?.value.isInitialized == true) {
+      controller!.play();
+      _startViewTracking();
+    }
+    if (_audioController?.value.isInitialized == true) {
+      final position = controller?.value.position ?? Duration.zero;
+      final duration = _audioController!.value.duration.inMilliseconds;
+      final target = duration > 0 ? position.inMilliseconds % duration : 0;
+      _audioController!.seekTo(Duration(milliseconds: target));
+      _audioController!.play();
+    }
+  }
 
   @override
   void initState() {
@@ -1320,6 +1362,8 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
 
   @override
   void dispose() {
+    vedoroRouteObserver.unsubscribe(this);
+    _subscribedRoute = null;
     _viewTimer?.cancel();
     _saveViewProgress();
     controller?.removeListener(_syncAudioPosition);
@@ -4417,6 +4461,8 @@ class ChatPage extends StatefulWidget {
 }
 class _ChatPageState extends State<ChatPage> {
   final _input = TextEditingController();
+  final ScrollController _messageScrollController = ScrollController();
+  bool _initialChatPositioned = false;
   final AudioRecorder _voiceRecorder = AudioRecorder();
   bool _recordingVoice = false;
   String? _voicePath;
@@ -4474,6 +4520,7 @@ class _ChatPageState extends State<ChatPage> {
     _typingExpiry?.cancel();
     _publishTyping(false);
     _input.dispose();
+    _messageScrollController.dispose();
     _voiceRecorder.dispose();
     if (_channel != null) Supabase.instance.client.removeChannel(_channel!);
     super.dispose();
@@ -4608,7 +4655,7 @@ class _ChatPageState extends State<ChatPage> {
     final client = Supabase.instance.client;
     final rows = await client.from('messages').select('id, sender_id, body, created_at, read_at, edited_at, message_type, media_path, media_mime, reply_to_message_id')
       .eq('conversation_id', widget.conversationId)
-      .order('created_at', ascending: false).order('id', ascending: false).limit(100);
+      .order('created_at', ascending: true).order('id', ascending: true).limit(100);
     final messages = List<Map<String, dynamic>>.from(rows);
     final unreadIds = messages.where((m) => m['sender_id'] != client.auth.currentUser!.id && m['read_at'] == null)
       .map((m) => m['id'].toString()).toList();
@@ -4656,6 +4703,19 @@ class _ChatPageState extends State<ChatPage> {
     }
     return messages;
   }
+  void _scrollToLatest({bool animate = true}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_messageScrollController.hasClients) return;
+      final target = _messageScrollController.position.maxScrollExtent;
+      if (animate) {
+        _messageScrollController.animateTo(target,
+          duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+      } else {
+        _messageScrollController.jumpTo(target);
+      }
+    });
+  }
+
   String _formatMessageTime(dynamic raw) {
     final parsed = DateTime.tryParse(raw?.toString() ?? '');
     if (parsed == null) return '';
@@ -5102,8 +5162,9 @@ class _ChatPageState extends State<ChatPage> {
     setState(() {
       _sending = true;
       _replyTo = null;
-      _messages = previousMessages.then((items) => [optimistic, ...items]);
+      _messages = previousMessages.then((items) => [...items, optimistic]);
     });
+    _scrollToLatest();
     _publishTyping(false);
     try {
       await client.from('messages').insert({
@@ -5153,10 +5214,15 @@ class _ChatPageState extends State<ChatPage> {
           builder: (context, snap) {
             if (!snap.hasData) return const Center(child: CircularProgressIndicator(color: accent));
             final rows = snap.data!;
-            // The query is newest-first; reverse the scroll axis so the
-            // newest message is anchored at the bottom, like common chat apps.
+            if (!_initialChatPositioned) {
+              _initialChatPositioned = true;
+              _scrollToLatest(animate: false);
+            }
+            // Render messages in chronological order: oldest at the top,
+            // newest at the bottom, matching the natural reading direction.
             return ListView.builder(
-              reverse: true,
+              controller: _messageScrollController,
+              reverse: false,
               padding: const EdgeInsets.all(14), itemCount: rows.length,
               itemBuilder: (context, i) {
                 final mine = rows[i]['sender_id'] == uid;
