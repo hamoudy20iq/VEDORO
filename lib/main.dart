@@ -6512,10 +6512,16 @@ class _ProfilePageState extends State<ProfilePage> {
                       children: [
                         PopupMenuButton<String>(
                           tooltip: 'القائمة',
-                          icon: const Icon(Icons.menu_rounded, size: 27),
+                          icon: const Icon(Icons.menu_rounded, size: 27, color: Colors.white),
+                          color: const Color(0xFF211A2B),
+                          surfaceTintColor: Colors.transparent,
+                          elevation: 12,
+                          position: PopupMenuPosition.under,
+                          offset: const Offset(0, 8),
+                          constraints: const BoxConstraints(minWidth: 190),
                           onSelected: (value) {
-                            if (value == 'settings') {
-                              Navigator.push(context, MaterialPageRoute(
+                            if (value == 'settings' && mounted) {
+                              Navigator.of(context).push(MaterialPageRoute(
                                 builder: (_) => SettingsPage(
                                   onEditProfile: () async {
                                     final current = await _profile;
@@ -6525,13 +6531,18 @@ class _ProfilePageState extends State<ProfilePage> {
                               ));
                             }
                           },
-                          itemBuilder: (context) => const [
+                          itemBuilder: (context) => [
                             PopupMenuItem<String>(
                               value: 'settings',
-                              child: Row(children: [
-                                Icon(Icons.settings_rounded, size: 20),
-                                SizedBox(width: 10),
-                                Text('الإعدادات'),
+                              height: 52,
+                              child: const Row(children: [
+                                Icon(Icons.settings_rounded, size: 21, color: Colors.white),
+                                SizedBox(width: 12),
+                                Text('الإعدادات', style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                )),
                               ]),
                             ),
                           ],
