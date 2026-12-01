@@ -1424,6 +1424,15 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
     }
   }
 
+  String _escapeFfmpegText(String value) => value
+      .replaceAll('\\\\', '\\\\\\\\')
+      .replaceAll(':', '\\\\:')
+      .replaceAll("'", "\\\\'")
+      .replaceAll('%', '\\\\%')
+      .replaceAll(',', '\\\\,')
+      .replaceAll('[', '\\\\[')
+      .replaceAll(']', '\\\\]');
+
   Future<void> _downloadVideo() async {
     if (!mounted || downloading) return;
     setState(() { downloading = true; downloadProgress = 0; });
@@ -1459,7 +1468,16 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
       final watermarkedPath = '${Directory.systemTemp.path}/vedoro_watermarked_${DateTime.now().microsecondsSinceEpoch}.mp4';
       final inputPath = tempFile.path.replaceAll("'", "\\'");
       final outputPath = watermarkedPath.replaceAll("'", "\\'");
-      final command = "-y -i '$inputPath' -vf \"drawtext=text='VEDORO':fontcolor=white@0.88:fontsize=28:box=1:boxcolor=black@0.38:boxborderw=10:x=w-tw-24:y=h-th-28\" -c:v mpeg4 -q:v 3 -c:a aac -b:a 128k -movflags +faststart '$outputPath'";
+      final username = _escapeFfmpegText(widget.video.user);
+      // The watermark is burned into the exported copy only. It starts at the
+      // upper-left for four seconds, then moves to the left-center and stays there.
+      const positionY = "if(lt(t\\,4)\\,24\\,(h-86)/2)";
+      final watermarkFilter = [
+        "drawtext=text='V':fontcolor=0xEC28D7:fontsize=38:font=Sans:x=24:y=$positionY:shadowcolor=black@0.75:shadowx=2:shadowy=2:box=1:boxcolor=black@0.42:boxborderw=8",
+        "drawtext=text='VEDORO':fontcolor=white:fontsize=23:font=Sans:x=68:y=$positionY+4:shadowcolor=black@0.75:shadowx=2:shadowy=2",
+        "drawtext=text='$username':fontcolor=white@0.94:fontsize=17:font=Sans:x=68:y=$positionY+34:shadowcolor=black@0.75:shadowx=2:shadowy=2",
+      ].join(',');
+      final command = "-y -i '$inputPath' -vf \"$watermarkFilter\" -c:v mpeg4 -q:v 3 -c:a aac -b:a 128k -movflags +faststart '$outputPath'";
       final session = await FFmpegKit.execute(command);
       final returnCode = await session.getReturnCode();
       final watermarkedFile = File(watermarkedPath);
@@ -6971,6 +6989,61 @@ class _SettingsPageState extends State<SettingsPage> {
     _loadPrivacy();
   }
 
+  Future<void> _confirmDeleteAccount() async {
+    final confirmation = TextEditingController();
+    var canDelete = false;
+    final approved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, refreshDialog) => AlertDialog(
+          icon: const Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 34),
+          title: const Text('حذف حساب VEDORO نهائياً؟'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Text('سيتم حذف حسابك من VEDORO. هذا الإجراء نهائي ولا يمكن التراجع عنه. اكتب DELETE للتأكيد.'),
+            const SizedBox(height: 14),
+            TextField(
+              controller: confirmation,
+              textCapitalization: TextCapitalization.characters,
+              textDirection: TextDirection.ltr,
+              decoration: const InputDecoration(labelText: 'اكتب DELETE', border: OutlineInputBorder()),
+              onChanged: (value) => refreshDialog(() => canDelete = value.trim() == 'DELETE'),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+              onPressed: canDelete ? () => Navigator.pop(dialogContext, true) : null,
+              child: const Text('حذف نهائي'),
+            ),
+          ],
+        ),
+      ),
+    );
+    confirmation.dispose();
+    if (approved != true || !mounted) return;
+    setState(() => _saving = true);
+    try {
+      final response = await Supabase.instance.client.functions.invoke(
+        'delete-account',
+        body: {'confirmation': 'DELETE'},
+      );
+      if (response.status < 200 || response.status >= 300) {
+        throw Exception('تعذر حذف الحساب (HTTP ${response.status})');
+      }
+      try { await Supabase.instance.client.auth.signOut(); } catch (_) {}
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حذف حسابك بنجاح.')));
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    } catch (e) {
+      if (mounted) _showMessage('تعذر حذف الحساب: $e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   Future<void> _loadPrivacy() async {
     try {
       final uid = Supabase.instance.client.auth.currentUser?.id;
@@ -7247,6 +7320,13 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final user = Supabase.instance.client.auth.currentUser;
     final account = <Widget>[
+      if (_matches('حذف الحساب حذف حسابك نهائياً delete account'))
+        _settingTile(
+          icon: Icons.delete_forever_outlined, title: 'حذف الحساب',
+          subtitle: 'حذف حسابك وبياناته نهائياً من VEDORO',
+          iconColor: Colors.redAccent,
+          onTap: _confirmDeleteAccount,
+        ),
       if (_matches('مركز الحساب معلومات الحساب البريد الإلكتروني الملف الشخصي'))
         _settingTile(
           icon: Icons.person_outline_rounded, title: 'مركز الحساب',
