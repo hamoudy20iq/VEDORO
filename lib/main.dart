@@ -1425,13 +1425,13 @@ class _VideoFeedItemState extends State<VideoFeedItem> {
   }
 
   String _escapeFfmpegText(String value) => value
-      .replaceAll('\\\\', '\\\\\\\\')
-      .replaceAll(':', '\\\\:')
-      .replaceAll("'", "\\\\'")
-      .replaceAll('%', '\\\\%')
-      .replaceAll(',', '\\\\,')
-      .replaceAll('[', '\\\\[')
-      .replaceAll(']', '\\\\]');
+      .replaceAll('\\', '\\\\')
+      .replaceAll(':', '\\:')
+      .replaceAll("'", "\\'")
+      .replaceAll('%', '\\%')
+      .replaceAll(',', '\\,')
+      .replaceAll('[', '\\[')
+      .replaceAll(']', '\\]');
 
   Future<void> _downloadVideo() async {
     if (!mounted || downloading) return;
