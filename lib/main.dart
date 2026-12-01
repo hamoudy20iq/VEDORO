@@ -6510,17 +6510,31 @@ class _ProfilePageState extends State<ProfilePage> {
                     padding: const EdgeInsets.fromLTRB(12, 5, 12, 2),
                     child: Row(
                       children: [
-                        IconButton(
-                          tooltip: 'الإعدادات',
-                          onPressed: () => Navigator.push(context, MaterialPageRoute(
-                            builder: (_) => SettingsPage(
-                              onEditProfile: () async {
-                                final current = await _profile;
-                                if (mounted) _editProfile(current);
-                              },
-                            ),
-                          )),
+                        PopupMenuButton<String>(
+                          tooltip: 'القائمة',
                           icon: const Icon(Icons.menu_rounded, size: 27),
+                          onSelected: (value) {
+                            if (value == 'settings') {
+                              Navigator.push(context, MaterialPageRoute(
+                                builder: (_) => SettingsPage(
+                                  onEditProfile: () async {
+                                    final current = await _profile;
+                                    if (mounted) _editProfile(current);
+                                  },
+                                ),
+                              ));
+                            }
+                          },
+                          itemBuilder: (context) => const [
+                            PopupMenuItem<String>(
+                              value: 'settings',
+                              child: Row(children: [
+                                Icon(Icons.settings_rounded, size: 20),
+                                SizedBox(width: 10),
+                                Text('الإعدادات'),
+                              ]),
+                            ),
+                          ],
                         ),
                         const Spacer(),
                         if (p['is_verified'] == true)
